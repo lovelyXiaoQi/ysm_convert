@@ -639,7 +639,8 @@ _JAVA_HEAD_LOOK_ANIMATION = "animation.ysm.java_head_look"
 # ---- 手持物挂点修正(2026-09-17) ----
 # 基岩由引擎把手持物画在 rightItem/leftItem 骨骼上, 套的是基岩自己的持物变换; Java YSM 在手部定位骨骼上
 # 平移 (0,-1px,-1.6px)、绕 X 转 -90° 后再套物品模型的 THIRD_PERSON_*_HAND 显示变换
-# (renderer/layer/CustomPlayerItemInHandLayer)。两套变换没法解析等价, 采用按实际效果调出的修正: 移植工具把
+# (renderer/layer/CustomPlayerItemInHandLayer)。引擎内置渲染的物品采用按实际效果调出的修正(盾牌 / 三叉戟这两种附着物
+# 按两边变换链解析对齐, 修正写在工具类那两条动画的骨骼通道里, 推导与生成见 devtools/held_item_transforms.py): 移植工具把
 # rightItem/leftItem 的 pivot 放在定位骨骼上(port_java_pack._HELD_ITEM_FORWARDS, 作者自制的基岩版凋灵娘同样如此),
 # 主包再按物品类别叠位移 —— 工具类[0,2,1]、其余非挂载物[0,1,2]、挂载物(attachable)不动; 主手弓另叠 [0,2.5,-1]
 # 绕 z 4.5°, 主手弩另叠 [-0.5,0.5,1.5] 转 [0,3,-3.25]。物品名/tag 判定放在 animate 条件里(骨骼通道里
@@ -3477,8 +3478,8 @@ def _BuildReplaceEntities(jsonDict, packName, readTextFunc, warnings, foundVars=
                同一实体被多个目标匹配时取声明序第一个(Java ClientCatalogManager.findRenderTarget);
     - 投射物: 根骨骼朝向与缩放动画打头、关掉原版投射物动画(_WithProjectileOrientation);
     - 几何体: geometry.<包名>_<模型段>(模型段 = model 文件基名规整, 见 ReplacedResourceSegment);
-    - 贴图:   textures/entity/<包名>/<texture文件基名>; 载具的 PBR 形态 {uv, normal, specular} 另出 pbr 字段
-              (投射物沿用原版渲染控制器, PBR 告警忽略);
+    - 贴图:   textures/entity/<包名>/<texture文件基名>; PBR 形态 {uv, normal, specular} 另出 pbr 字段(载具 / 投射物
+              都走主包自有的渲染控制器 ysm_vehicle / ysm_projectile, 带 PBR 贴图槽; 运行层按注册表取当前值);
     - 动画:   animation 声明文件(资源包索引按路径定位, BP 副本回落)内的动画全部注册;
               按 Java 通道语义合成 animate(_ReplaceAnimates: 谓词状态键 + 并行键,
               其余动画只注册不直播);
@@ -3510,11 +3511,8 @@ def _BuildReplaceEntities(jsonDict, packName, readTextFunc, warnings, foundVars=
             warnings.append("{} 条目缺少 model 声明, 已跳过: {}".format(sectionKey, entityIds))
             continue
         textureDecl = entry.get("texture")
-        # PBR 贴图: 载具走自有渲染控制器 ysm_vehicle(带 PBR 贴图槽); 投射物沿用原版渲染控制器, 接不上
+        # PBR 贴图: 载具 / 投射物的运行层都换成主包自有的渲染控制器(ysm_vehicle / ysm_projectile, 带 PBR 贴图槽)
         pbrMaps = _PbrMapsFromDecl(textureDecl, "textures/entity/{}/".format(packName))
-        if pbrMaps and sectionKey != "vehicles":
-            warnings.append("{}({}) 的 PBR 贴图(normal/specular)不支持(投射物沿用原版渲染控制器), 已忽略".format(
-                sectionKey, modelSegment))
         replace = OrderedDict()
         if modelPath.startswith("geometry."):
             replace["geometry"] = modelPath
@@ -3530,7 +3528,7 @@ def _BuildReplaceEntities(jsonDict, packName, readTextFunc, warnings, foundVars=
             else:
                 replace["texture"] = "textures/entity/{}/{}".format(
                     packName, RpSafeBaseName(texturePath.split("/")[-1]))
-        if pbrMaps and sectionKey == "vehicles":
+        if pbrMaps:
             replace["pbr"] = pbrMaps
         if sectionKey == "vehicles":
             locatorTable = jsonDict.get(PASSENGER_LOCATOR_KEY)

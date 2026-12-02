@@ -8057,7 +8057,8 @@ def PortPbrTextures(textureDecl, srcOf, rpTextures, packName, report, label):
 
 def PrunePbrDeclarations(manifest, textureExists):
     """已落盘 ysm.json 里指向不存在贴图的 PBR 声明去掉(修复工具用, 幂等; 口径同 PortPbrTextures 缺文件那一支:
-    早先移植缺文件时只告警、声明留着, 解析器照样写 pbr)。管玩家皮肤与载具两处(投射物不接 PBR)。
+    早先移植缺文件时只告警、声明留着, 解析器照样写 pbr)。管玩家皮肤与替换实体(载具 / 投射物; 2026-12 之前投射物的
+    PBR 图不拷, 旧产物里的投射物声明靠这里清掉)。
     textureExists: 声明的包内相对路径 → 资源包里有没有这张图。返回 [(位置, 字段, 路径), ...]"""
     files = manifest.get("files") if isinstance(manifest, dict) else None
     if not isinstance(files, dict):
@@ -8069,7 +8070,7 @@ def PrunePbrDeclarations(manifest, textureExists):
             if isinstance(texEntry, dict):
                 decls.append((u"贴图 {}".format(texEntry.get("uv")), texEntry))
     for section, _entityIds, entry, modelSegment, _namespaceSegment in ReplacedTargets(files):
-        if section == "vehicles" and isinstance(entry.get("texture"), dict):
+        if isinstance(entry.get("texture"), dict):
             decls.append((u"{} {}".format(section, modelSegment), entry["texture"]))
     removed = []
     for label, decl in decls:
@@ -8888,9 +8889,8 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
         texPath = texRel.get("uv") if isinstance(texRel, dict) else texRel
         if texPath and os.path.isfile(_Src(texPath)):
             CopyBinary(_Src(texPath), os.path.join(rpTextures, RpTextureFile(texPath)))
-        # PBR 贴图只有载具接得上(自有渲染控制器带贴图槽); 投射物沿用原版渲染控制器, 解析器告警忽略
-        if section == "vehicles":
-            PortPbrTextures(texRel, _Src, rpTextures, packName, report, u"{} {}".format(section, modelSegment))
+        # PBR 贴图(载具 / 投射物都接得上: 主包的替换实体渲染控制器带 PBR 贴图槽); 缺文件的声明去掉
+        PortPbrTextures(texRel, _Src, rpTextures, packName, report, u"{} {}".format(section, modelSegment))
         report.append("{} {} → {}".format(section, modelSegment, identifier))
     if os.path.isdir(rpReplacedControllers):
         for name in os.listdir(rpReplacedControllers):

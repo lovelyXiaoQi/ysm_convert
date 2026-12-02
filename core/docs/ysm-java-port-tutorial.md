@@ -108,7 +108,7 @@ custom/纸板狐模型包/                    你的组件/
 | `player.model.main` / `arm` | ✅ | 路径写法照抄(实际按 `<包名>` 推导几何 ID);写 `geometry.*` 资源 ID 时**直通**(多包共享/改名几何)。`arm` 有**父链红线**,见第 3 步 |
 | `player.animation` | ✅ | **Java 原生 dict 槽位形态原样可用**(`main`/`extra` 进主域,`arm`/`fp_arm` 进第一人称域);另有更灵活的**列表混排**扩展形态(推荐,见第 5 步)。模组联动槽位(`tac`/`carryon`/`parcool`/`swem`/`slashblade`/`tlm`/`immersive_melodies`/`irons_spell_books`)的处置见第 5.6 节 |
 | `player.animation_controllers` | ✅ | 照抄;文件内全部控制器导入并**常开**(对齐 Java"控制器加载即接管") |
-| `player.texture` | ✅ | 字符串与 `{uv}` 形态照抄(皮肤名=文件名去扩展);**PBR(`normal`/`specular`)按 LabPBR 近似渲染**(法线起伏/日月高光/自发光,Java 要装光影才看得到,基岩恒生效;载具同样支持,投射物忽略),见[格式手册·材质、发光组与 PBR](ysm-json-pack-guide.md);另有 `{"皮肤名": "真实路径"}` 扩展形态(皮肤名与文件名不一致/共享贴图) |
+| `player.texture` | ✅ | 字符串与 `{uv}` 形态照抄(皮肤名=文件名去扩展);**PBR(`normal`/`specular`)按 LabPBR 近似渲染**(法线起伏/日月高光/自发光,Java 要装光影才看得到,基岩恒生效;载具与投射物同样支持),见[格式手册·材质、发光组与 PBR](ysm-json-pack-guide.md);另有 `{"皮肤名": "真实路径"}` 扩展形态(皮肤名与文件名不一致/共享贴图) |
 | `projectiles` / `vehicles` / `arrow` | ✅ | 对象形态(2.5.0)与 `match` 数组形态(2.5.2+)都支持,废弃字段 `files.arrow` 按 `minecraft:arrow` 弹射物转换;实体 ID 自动映射 JE↔BE 差异(`minecraft:trident`→`thrown_trident`、`fishing_bobber`→`fishing_hook`);**`#实体tag` 匹配不支持**,请展开写具体实体 ID;`controller` 字段支持(通道名 `projectile.parallel_0-7`/`projectile.main` 等按名接管同名通道,其余通道照常自动播;箭类的 `ysm.in_ground` 近似为在地判据);播放按 Java 通道语义:只有谓词状态键(弹射物 `water`/`fire`/`ground`/`air`,载具 `water`/`ground`/`fly`/`forward`/`idle`/`has_ride`/`not_ride`)与 `parallel0-7`(载具另有 `pre_parallel0-7`)直接播,其余动画只注册;模型文件名里的大写/点号自动规整(`GMA_T.50` → `gma_t_50`);载具按 Java 硬编码缩放 0.7、与玩家同比换算成 0.8(自动外包根骨骼)、第一乘客写入且下车不撤随实体存档,船/运输船/矿车是引擎硬编码渲染,直接换上后由运行层在根骨骼上补朝向(矿车照 Java 按车底轨道形状定);载具模型的定位组 `PassengerLocator*` 照 Java 摆骑手(只取静止位置,见第 8 步) |
 | `sound_path` | ✅ | 音效自动移植(2026-09-16):`sounds/`(或 `files.sound_path`/`files.player.sound_path` 指定的目录)里的 ogg 随动画音频关键帧一起搬到 `ysm_rp/sounds/ysm/<包>/`,定义与注册由工具生成;原版音效 ID(含 `:`)两边命名不同,需人工对照 |
 | `function_path` | 🔶 | 自定义函数(`functions/*.molang`)**实验性,缺省不转换**:不勾时 `fn.*`、音效、`ysm.sync`、键鼠调用按 0 处理,`@player_init` / `@player_update` / `@sync` 不执行;勾选「转换自定义函数(实验性)」(命令行 `--java-functions`)后调用处内联、音效与同步交给主组件宿主、事件体编进逐帧执行体。与 Java 的出入(音效不随动画停止、函数里 `??` 算错等)见 [自定义函数转换设计](ysm-java-functions.md) 文首 |
@@ -206,7 +206,7 @@ Java YSM 的模型本来就是基岩几何格式(BlockBench 基岩导出),转换
 2. 想放别的目录:顶级 `texture_path_prefix` 换前缀,或用
    `{"皮肤名": "完整路径"}` 直通形态逐张写死;
 3. PBR 附属贴图(`normal`/`specular`)同样放进这个目录(移植工具一并拷贝,`textures/pbr/` 之类的子目录拍平):
-   玩家与载具按 LabPBR 近似渲染,平法线 + 无高光的像素与普通材质一样;投射物的 PBR 图用不上,可以不搬;
+   玩家、载具与投射物按 LabPBR 近似渲染,平法线 + 无高光的像素与普通材质一样;
 4. 作者头像、`properties.icon` 的图也放进资源包,引用路径**不带扩展名**(移植工具把头像拷到
    `textures/entity/<包名>/authors/` 并改写 `avatar`;WEBP / AVIF 头像基岩解不了,要先另存为 PNG)。
 
@@ -401,8 +401,10 @@ Java 2.3.0 起支持的基岩版动画控制器格式,网易**原生就是它**,
 - 载具模型按 Java 口径缩放:工具外包一层 `ysm_vehicle_root` 根骨骼,运行层在它上面播缩放,
   模型里不必自己缩放(Java 硬编码 0.7,不读 ysm.json 的缩放;玩家在基岩按 ×0.8⁄0.7 换算,载具同比取 0.8,
   骑手与载具的相对大小与 Java 一致);
-- 弹射物射出时替换;载具**第一乘客上车**时写入该玩家的模型,下车不撤、随实体存档一直留在载具上
-  (播 `not_ride`),直到下一个第一乘客上车覆盖 —— 与 Java 一致;
+- 弹射物射出时替换,整体接管原版渲染(三叉戟这类引擎硬编码渲染的也能换上),`texture` 写成 `{uv, normal, specular}`
+  就带 PBR(移植工具一并拷图);想换材质 / 渲染控制器,用网易扩展 `replace_entities` 逐实体补 `material` / `pbr` /
+  `render_controllers`(见格式手册 `replace_entities` 一节);载具**第一乘客上车**时写入该玩家的模型,下车不撤、随实体存档
+  一直留在载具上(播 `not_ride`),直到下一个第一乘客上车覆盖 —— 与 Java 一致;
 - 载具动画里的 `sound_effects` 关键帧照常登记(ogg + `sound_definitions` + `files.player.sound_effect`,
   与玩家侧同一套),运行层给载具注册音效表;
 - 载具模型里的定位组 `PassengerLocator`、`PassengerLocator2` … `PassengerLocator8`(空骨骼,按顺序对应第 1~8 个乘客)
@@ -514,7 +516,7 @@ molang 变量初始化到不了它。预览会播放你的 `parallel*`/`pre_para
 | **动画 `sound_effects` 关键帧** | 写 `sounds/` 下文件名或原版 ID(wiki《添加音频》) | 效果键必须经 `AddPlayerSoundEffect` 注册且 `sound_definitions.json` 有定义,缺一无声 | 工具三件套自动生成;`validate_rp_animations.py` 核对注册与定义 |
 | **控制器状态里没写循环的动画**(PLAY_ONCE,如萨赫梅特的 `Sword_Attack_1`) | 播到长度即"播完",随后 3 tick 尾过渡把姿态淡到 0、不再写通道 —— 状态没切走也会收回(连段中切换物品,出口都要求持剑,攻击姿态照样收回) | ❌ `loop:false` 播完即撤(出态前闪一帧底层姿态);补成 `hold_on_last_frame` 又会在状态停留时一直定格 | 工具补 `hold_on_last_frame` 防闪帧,同时给作者状态里的这类条目乘 0.15s 淡出权重,淡出结束后早层通道收回,与 Java 一致。**想让姿态停在末帧就显式写 `"loop": "hold_on_last_frame"`**(凋灵娘的攻击 A/B/C 就是这么写的,Java 与基岩都会定格) |
 | **状态机里不播动画的中转状态**(如凋灵娘的 `cache`:落地后 `jump_down → cache → idle`) | 切换时从当前姿态快照插值,经过空状态只多花 1 tick,姿态连续 | ❌ 交叉淡化是"出态权重 1→0 + 入态 0→1",入空状态时没有入态动画,姿态先淡到**绑定姿态**再淡进下一状态——落地一瞬间直立 | 工具给每条 `X→空状态` 前置 `X→Y` 旁路转移(条件相与,目标限有动画的状态,矛盾/自环/含 `all_animations_finished` 的不插),一步到位只做一次动画间淡化 |
-| **手持物品的挂点** | 渲染在 `RightHandLocator` / `LeftHandLocator` 骨骼上(`PlayerLocator` 注册表 + `CustomPlayerItemInHandLayer`),定位组可有多个成员(`RightHandLocator2/3` → 渲染多份) | 只认**固定骨骼名 `rightItem` / `leftItem`**(原版 `geometry.humanoid.custom` 里 `rightItem` 是 `rightArm` 的空子骨骼,pivot 在掌心并把 z 前推 1;骨骼内的 `lead_hold` locator 只是拴绳点) | ⚠️ Java 包没有这两根骨骼,直接转换过来**手持物品不在手上**。移植/修复工具自动补:挂到 `<Left\|Right>HandLocator` 下(缺则回落 `<L\|R>Hand`→`<L\|R>Arm`),主几何 pivot = 父骨骼 pivot(与作者自制的基岩版凋灵娘一致;早先是 z+1,拉弓动画把定位骨骼放大 2 倍时弓会被甩出去,修复工具会把形状完全等于生成物的旧骨骼挪过来),**不带**拴绳 locator(玩家身上的锚点几何 `default_steve` 已有原版 `lead_hold`,几何之间同名不同位置引擎报错丢弃;Java 的拴绳挂点本就是原版固定偏移、与模型无关,修复工具会去掉旧生成物上的);第三人称的持物差由主包按物品类别叠修正动画(工具类 `[0,2,1]`、其余非挂载物 `[0,1,2]`、主手弓/弩另叠)。定位组有多成员时取基名那个(基岩只能一根)。**自己写了 `rightItem`/`leftItem` 的包原样保留**,想微调位置就手写(修正动画照样叠加)。父子关系选定位骨骼是有讲究的:三个参考包的 `carryon.cls.*` 都把手部定位骨骼缩放到 0 来隐藏手持物,挂在它下面才能跟着隐藏(与 Java 同语义)。**`models/arm.json`(第一人称)工具同样补上**,但第一人称的手持物已不经它绑定:主包在第一人称把 `default` 几何键换成原版体型 `geometry.default_steve` 作附着物锚点,原版第一人称动画原样驱动它(网易原版 `empty_hand` 自带 `q.get_default_bone_pivot` 归一),弓/弩/盾/三叉戟与普通物品都落在原版位置;模型手臂的额外摆位与设置里的 `empty_hand_x/y/z` 只在主手空手时生效,不会挪动物品 |
+| **手持物品的挂点** | 渲染在 `RightHandLocator` / `LeftHandLocator` 骨骼上(`PlayerLocator` 注册表 + `CustomPlayerItemInHandLayer`),定位组可有多个成员(`RightHandLocator2/3` → 渲染多份) | 只认**固定骨骼名 `rightItem` / `leftItem`**(原版 `geometry.humanoid.custom` 里 `rightItem` 是 `rightArm` 的空子骨骼,pivot 在掌心并把 z 前推 1;骨骼内的 `lead_hold` locator 只是拴绳点) | ⚠️ Java 包没有这两根骨骼,直接转换过来**手持物品不在手上**。移植/修复工具自动补:挂到 `<Left\|Right>HandLocator` 下(缺则回落 `<L\|R>Hand`→`<L\|R>Arm`),主几何 pivot = 父骨骼 pivot(与作者自制的基岩版凋灵娘一致;早先是 z+1,拉弓动画把定位骨骼放大 2 倍时弓会被甩出去,修复工具会把形状完全等于生成物的旧骨骼挪过来),**不带**拴绳 locator(玩家身上的锚点几何 `default_steve` 已有原版 `lead_hold`,几何之间同名不同位置引擎报错丢弃;Java 的拴绳挂点本就是原版固定偏移、与模型无关,修复工具会去掉旧生成物上的);第三人称的持物差由主包按物品类别叠修正动画(工具类 `[0,2,1]`、其余非挂载物 `[0,1,2]`、主手弓/弩另叠;盾牌的持握 / 举盾与三叉戟的持握 / 蓄力按 Java 的物品显示变换精确对齐,Java 默认模型与作者的举盾 / 持三叉戟动画转的是手部定位骨骼,姿态照 Java 出)。定位组有多成员时取基名那个(基岩只能一根)。**自己写了 `rightItem`/`leftItem` 的包原样保留**,想微调位置就手写(修正动画照样叠加)。父子关系选定位骨骼是有讲究的:三个参考包的 `carryon.cls.*` 都把手部定位骨骼缩放到 0 来隐藏手持物,挂在它下面才能跟着隐藏(与 Java 同语义)。**`models/arm.json`(第一人称)工具同样补上**,但第一人称的手持物已不经它绑定:主包在第一人称把 `default` 几何键换成原版体型 `geometry.default_steve` 作附着物锚点,原版第一人称动画原样驱动它(网易原版 `empty_hand` 自带 `q.get_default_bone_pivot` 归一),弓/弩/盾/三叉戟与普通物品都落在原版位置;模型手臂的额外摆位与设置里的 `empty_hand_x/y/z` 只在主手空手时生效,不会挪动物品 |
 | **纯中文名的动画** | 名字随便起,`头颅张开（左）`/`右勾拳` 都行 | 资源 ID 必须 ASCII,移植工具转拼音(全角括号等非汉字非 ASCII 转 `uXXXX`) | ⚠️ 移植工具早期把"名字里没有 ASCII 字母数字"当分组标题条目丢弃,**误杀纯中文名的真动画**(2026-09-04 实机:凋灵娘 16 条含两个骷髅头的张开/闭合/待机、持剑奔跑、头发飘动;warden 13 条整套拳击/肘击/防御。名字里恰好带 ASCII 的 `火焰动画A`/`语音13` 侥幸存活)。后果:控制器引用被当死引用剪掉 → 状态变空 → 部件停在绑定姿态、动作全无。现判据 = 名字无字母数字**且**动画体无内容(`bones`/`timeline`/粒子/音效都没有) |
 | **模型渲染的背面剔除** | `RenderType.entityCutoutNoCull`,**不剔除背面**,作者据此建模(火焰/飘带/裙摆的单面片两侧都可见) | 基岩 `entity` 材质默认剔除背面 → 这些部件只有从正面看才显示,侧背面透明 | JSON 包(Java 模式)未显式声明 `material` 时自动回退 `cutout` 预设(不剔除背面、裁切阈值 0.1 同 Java;原版基岩丢 alpha < 0.5,会吃掉半透明发丝),预览实体的 `default` 材质同步;显式声明 `material` 的包不受影响。早先回退的 `bloom_nocull` 会把 alpha < 0.3 的像素当发光。Java 的 `properties.all_cutout: true`(负尺寸描边)照读:全部预设换剔除背面版 |
 | **负尺寸方块** | 缺省(`all_cutout` 关)按普通方块显示,不剔除;`all_cutout` 打开时逐面剔除,反向的面从外面看被剔掉 → 描边外壳 | 几何照样加载,剔不剔看材质 | 照 Java:`all_cutout` 关时不剔除(官方酒狐 6 个包带负尺寸方块,全是关),开时换剔除背面材质。Java 包没开却用负尺寸做了描边的,在转换器"背面剔除"列选"剔除"(写顶级 `cull: true`);转换日志会列出几何里的负尺寸方块数 |

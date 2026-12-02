@@ -260,14 +260,15 @@ YSM 把模型整套应用到了某个玩家的渲染上（本机玩家与其他�
 | reason | 含义 | renderReset |
 |---|---|---|
 | `change` | 模型数据变了：切换模型 / 皮肤（含服务端接口换的），也包括进世界时存档模型的下发 | True |
-| `enterView` | 这个玩家进入视野（新建的实体，本来就是干净的） | False |
-| `created` | 引擎重建了这个玩家的渲染（皮肤异步加载完成，`AddPlayerCreatedClientEvent`） | False |
-| `pending` | 进世界时补应用：属性回调注册之前就已到达的模型数据 | False |
+| `created` | 引擎建好了这个玩家的渲染（皮肤异步加载完成，`AddPlayerCreatedClientEvent`）：进世界、其他玩家进入视野都走这里 | 通常 False；该玩家渲染上原先是别的模型（如在视野外换过模型）时先整体清空，为 True |
+| `enterView` | 其他玩家进入视野后迟迟（15 秒）等不到皮肤加载完成，YSM 不再等、直接应用（少见） | 该玩家渲染上原先有模型时为 True，否则 False |
+| `pending` | 进世界时补应用：属性回调注册之前就已到达的模型数据 | 通常 False |
 | `rebuild` | 有模组调用了 `RebuildRenderPlayerModel` | False |
 
 - **按 `renderReset` 决定要不要重挂，不要按 `reason` 猜**，reason 只用于日志和调试。
-- 引擎在 `AddPlayerCreatedClientEvent` 时会清掉此前挂在该玩家身上的全部资源（引擎行为，与 YSM 无关）：这种情况请在你自己的 `AddPlayerCreatedClientEvent` 监听里处理（本机玩家也会收到这个事件）。
-- 进世界时本机玩家可能先后收到 `change`、`created` 等多次应用，属正常现象。
+- 玩家皮肤加载完成（进世界、进入视野）时引擎会新建这个玩家的渲染，派发完 `AddPlayerCreatedClientEvent` 随即按**操作历史**把此前经 `AddPlayer*` / `RemovePlayer*` 挂上的资源原样重放回去（引擎行为，与 YSM 无关；`ResetEntityExtraSkin` 清掉的不再重放）。YSM 这时只补变量与状态、不重复注册，事件照发（`renderReset` 为 False）。
+- 所以**同一套资源每个玩家挂一次就够了**：不要在每次 `AddPlayerCreatedClientEvent`（或 `renderReset` 为 False 的 §6.1）里再挂一遍 —— 引擎的操作历史只追加不去重，每挂一次历史就多一份，这个玩家每进一次视野重放的就多一份，进得越多越卡。渲染建好之前（`AddPlayerAOIClientEvent` 时）挂的不生效也不进历史，第一次请在 `AddPlayerCreatedClientEvent` 里挂。
+- 进世界时本机玩家可能先后收到 `pending`、`created` 等多次应用，属正常现象。
 
 ### 6.2 `PlayerModelClearedClientEvent`
 

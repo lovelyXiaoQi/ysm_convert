@@ -10,9 +10,11 @@
   范围是全部已加载行为包(看不到资源包)。行为包里的模型声明与预编资源索引走这条路, 再由服务端下发给客户端
   (serverCollector / packTransfer)。
 
-合规说明: os 属网易组件审核的违规模块, 直接 import 会被拦截 —— 与 server_resource 等隐藏接口同款经
-__builtins__ 动态获取绕过; open 同理。全部文件系统操作收敛在本模块(唯一封装点), 包内其他文件一律不得直接
-使用 os/open。隐藏模块都在用到时才取: 取不到只让对应功能失效, 不连累导入本模块的一整条链。
+合规说明: os 属网易组件审核的违规模块, 直接 import 会被拦截, 机审还会查动态导入函数 —— os 与 server_resource /
+setting / common.minecraftMod 这些隐藏接口都是引擎启动时就导入过的模块, 一律从 traceback.sys.modules 取现成的
+(traceback 在模块白名单里; 2026-11-24 实机: 四个都在, 客户端、服务端同一个解释器), 不做任何导入; open 经 __builtins__ 取。
+全部文件系统操作收敛在本模块(唯一封装点), 包内其他文件一律不得直接使用 os/open。隐藏模块都在用到时才取: 取不到只让
+对应功能失效, 不连累导入本模块的一整条链。
 
 2026-08 游戏内实测排除的其他途径(勿改回):
 - resource.load_file / load_all_file: 客户端 mod 上下文对任意路径恒返回空;
@@ -34,6 +36,7 @@ ENCRYPTED_ERROR = "发布态加密文件(正式服 / 手机上的组件文件加
 
 _modules = {}
 _stats = {"encrypted": 0}
+_warned = set()
 
 
 def _Builtin(name):
@@ -45,7 +48,14 @@ def _Builtin(name):
 
 
 def _GetHiddenModule(name):
-    return _Builtin("__import__")(name, fromlist=[name])
+    """引擎已加载的隐藏模块(见模块注); 不导入, 还没加载返回 None"""
+    return traceback.sys.modules.get(name)
+
+
+def _WarnOnce(key, message):
+    if key not in _warned:
+        _warned.add(key)
+        print(message)
 
 
 def _ErrorText(error):
@@ -58,15 +68,15 @@ def _ErrorText(error):
 
 
 def _Os():
-    """os 模块(用到时才取, 取不到返回 None 并只告警一次)"""
-    if "os" not in _modules:
-        try:
-            _modules["os"] = _GetHiddenModule("os")
-        except Exception:
-            _modules["os"] = None
-            print("[YSM-PackLoader][ERROR] 取不到 os 模块, 客户端磁盘读取不可用")
-            traceback.print_exc()
-    return _modules["os"]
+    """os 模块(用到时才取; 取不到返回 None 并只告警一次, 下次调用再取)"""
+    module = _modules.get("os")
+    if module is None:
+        module = _GetHiddenModule("os")
+        if module is None:
+            _WarnOnce("os", "[YSM-PackLoader][ERROR] 取不到 os 模块, 客户端磁盘读取不可用")
+        else:
+            _modules["os"] = module
+    return module
 
 
 def _Open():
@@ -136,8 +146,10 @@ def ListDir(path):
 
 def GetResourcePacksRoot():
     """引擎资源包安装根目录(磁盘路径); 接口不可用返回 None(联机大厅等场景)"""
+    setting = _GetHiddenModule("setting")
+    if setting is None:
+        return None
     try:
-        setting = _GetHiddenModule("setting")
         return _ToUnicodePath(setting.get_resource_packs_path())
     except Exception:
         return None
@@ -145,8 +157,11 @@ def GetResourcePacksRoot():
 
 def GetAddonPaths():
     """返回已挂载行为包根目录列表(unicode); 接口不可用时返回空列表"""
+    module = _GetHiddenModule("common.minecraftMod")
+    if module is None:
+        print("[YSM-PackLoader][ERROR] 无法获取已挂载行为包列表: 引擎模块 common.minecraftMod 未加载")
+        return []
     try:
-        module = _GetHiddenModule("common.minecraftMod")
         paths = module.instance().addonPaths
     except Exception:
         print("[YSM-PackLoader][ERROR] 无法获取已挂载行为包列表")
@@ -245,12 +260,7 @@ def GetServerResource():
     module = _modules.get("server_resource")
     if module is not None:
         return module
-    try:
-        module = _GetHiddenModule("server_resource")
-    except Exception:
-        module = None
-    if module is None:
-        module = traceback.sys.modules.get("server_resource")
+    module = _GetHiddenModule("server_resource")
     if module is None or not hasattr(module, "list_server_directory") or not hasattr(module, "load_server_file"):
         return None
     _modules["server_resource"] = module

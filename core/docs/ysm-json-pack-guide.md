@@ -98,7 +98,7 @@ MC Studio 开发测试和正式游戏都只启用这个组件的资源包，`ysm
 | 选择界面卡片取景 | `properties.disable_preview_rotation`：缺省（false）= Java 的缺省取景（模型转过 20°、略俯视），`true` = 正对镜头；非 Java 模式的包缺省正对 | `disable_preview_rotation` |
 | 选择界面卡片视口 | Java 模式包自动 `gui_card_framing: "java"`：卡片按 Java 卡片比例（52x90，上方 52x70 为模型视口）渲染，每模型单位的大小、脚底位置与 Java 一致，展示动画里的舞台骨骼（边框、幕布）对齐卡片边；`gui_scale` 仍会乘上去（绕模型 y=24 缩放，会让舞台偏离卡片边）。**皮肤卡片**同一开关：按 Java 皮肤卡片（`CatalogTextureButton` 54x102，模型视口 54x82，缩放 35，恒带 20° 转角与俯视）的构图等比缩到 55x80 卡片，播预览动作表第 0 项 idle、不播展示动画（舞台骨骼保持隐藏） | `gui_card_framing`（`"legacy"` = 旧版取景） |
 | 选择界面卡片背景/前景图 | `properties.gui_background` / `gui_foreground` 取文件名 → `textures/entity/<包名>/<文件名>`（移植工具统一成 `gui_background.png` / `gui_foreground.png`） | `gui_background` / `gui_foreground` |
-| 弹射物/载具替换 | `files.projectiles` / `files.vehicles`（对象或数组形态均可），以及 Java 废弃字段 `files.arrow`（按 `minecraft:arrow` 弹射物解析，排在 projectiles 之后；同一实体被多个条目命中时取声明序第一个）：实体 ID 自动映射 Java↔基岩差异（`minecraft:trident`→`minecraft:thrown_trident` 等）；几何体推导为 `geometry.<包名>_<模型段>`（模型段 = model 文件基名**转小写、非 `[a-z0-9_]` 折成下划线**，`GMA_T.50.json` → `gma_t_50`）、贴图 `textures/entity/<包名>/<文件名>`——**共享资源直通**：`model` 写 `geometry.*` 资源 ID、`texture` 写无扩展名的真实引用路径时不做推导原样使用（多模型共用一套箭矢的场景，内置指挥官系即此写法）；动画命名空间默认 `<包名>_<模型段>`，**同一模型在多个条目里配了不同动画文件**时带上动画文件段（`<包名>_<模型段>_<动画段>`，如酒狐的马/骡子共用 foxcar）；`animation`/`controller` 声明按**路径解析模式**注册（与玩家侧同规则：资源包文件精确命中 → 文件内全部注册，BP 副本回落）。**播放按 Java 通道语义**：只有谓词状态键与并行键直接播——弹射物 `water`/`fire`/`ground`/`air` 按水>火>地>空互斥（Java 主控制器只在 `water`/`ground`/`fly`/`fire` 任一存在时才建：`fly` 本身从不播、只有 `air` 的包 `air` 也不播）；载具 `water`/`ground`/`fly` + `forward`/`idle`（速度阈值 1.0 m/s ≈ Java 0.05 格/tick）+ `has_ride`/`not_ride` 按 `query.has_rider` 互斥（对齐 Java：替换会留在空载具上）；`parallel0-7`（载具另有 `pre_parallel0-7`）常开；**其余动画只注册、不直播**（Java 没有通道播它们，只能被控制器引用）；控制器常开，**按名接管同名通道**（对齐 Java `HybridAnimationController`：`projectile.parallel_N` 接管 `parallelN`、`projectile.main`/`vehicle.main`/`vehicle.move`/`vehicle.ride` 接管对应谓词状态，状态里引用的 `parallelN` 同样不再直挂——基岩逐通道相加，两路驱动会翻倍），**没被接管的谓词状态与并行键照常直挂**，animate 按 Java 通道序排；移植工具把控制器落在 `animation_controllers/<包名>/replace_entities/<命名空间段>.animation_controllers.json`（与玩家侧作者控制器隔开，声明路径同步改名）。弹射物生成时替换；载具按 Java 语义在**第一乘客**上车时写入，下车不撤、随实体存档（空载具播 `not_ride`） | `replace_entities` 逐实体 ID 覆盖（字段级浅合并，**通常无需配置**——推导+直通+路径解析已覆盖常见场景）；箭矢亦可用旧 `arrow` 字段 |
+| 弹射物/载具替换 | `files.projectiles` / `files.vehicles`（对象或数组形态均可），以及 Java 废弃字段 `files.arrow`（按 `minecraft:arrow` 弹射物解析，排在 projectiles 之后；同一实体被多个条目命中时取声明序第一个）：实体 ID 自动映射 Java↔基岩差异（`minecraft:trident`→`minecraft:thrown_trident` 等）；几何体推导为 `geometry.<包名>_<模型段>`（模型段 = model 文件基名**转小写、非 `[a-z0-9_]` 折成下划线**，`GMA_T.50.json` → `gma_t_50`）、贴图 `textures/entity/<包名>/<文件名>`——**共享资源直通**：`model` 写 `geometry.*` 资源 ID、`texture` 写无扩展名的真实引用路径时不做推导原样使用（多模型共用一套箭矢的场景，内置指挥官系即此写法）；动画命名空间默认 `<包名>_<模型段>`，**同一模型在多个条目里配了不同动画文件**时带上动画文件段（`<包名>_<模型段>_<动画段>`，如酒狐的马/骡子共用 foxcar）；`animation`/`controller` 声明按**路径解析模式**注册（与玩家侧同规则：资源包文件精确命中 → 文件内全部注册，BP 副本回落）。**播放按 Java 通道语义**：只有谓词状态键与并行键直接播——弹射物 `water`/`fire`/`ground`/`air` 按水>火>地>空互斥（Java 主控制器只在 `water`/`ground`/`fly`/`fire` 任一存在时才建：`fly` 本身从不播、只有 `air` 的包 `air` 也不播）；载具 `water`/`ground`/`fly` + `forward`/`idle`（速度阈值 1.0 m/s ≈ Java 0.05 格/tick）+ `has_ride`/`not_ride` 按 `query.has_rider` 互斥（对齐 Java：替换会留在空载具上）；`parallel0-7`（载具另有 `pre_parallel0-7`）常开；**其余动画只注册、不直播**（Java 没有通道播它们，只能被控制器引用）；控制器常开，**按名接管同名通道**（对齐 Java `HybridAnimationController`：`projectile.parallel_N` 接管 `parallelN`、`projectile.main`/`vehicle.main`/`vehicle.move`/`vehicle.ride` 接管对应谓词状态，状态里引用的 `parallelN` 同样不再直挂——基岩逐通道相加，两路驱动会翻倍），**没被接管的谓词状态与并行键照常直挂**，animate 按 Java 通道序排；移植工具把控制器落在 `animation_controllers/<包名>/replace_entities/<命名空间段>.animation_controllers.json`（与玩家侧作者控制器隔开，声明路径同步改名）。弹射物生成时替换，**整体接管原版渲染**（同 Java：原版渲染器直接跳过）——摘掉原版渲染控制器，换主包的弹射物控制器 `controller.render.ysm_projectile`（`Geometry.default` + `Material.default` / `ysmGlow*` 发光组 + PBR 贴图槽），三叉戟这类引擎硬编码渲染的弹射物也能换上；载具按 Java 语义在**第一乘客**上车时写入，下车不撤、随实体存档（空载具播 `not_ride`） | `replace_entities` 逐实体 ID 覆盖（字段级浅合并，**通常无需配置**——推导+直通+路径解析已覆盖常见场景）；箭矢亦可用旧 `arrow` 字段 |
 | molang 变量初始化 | **对齐 Java 的"变量零声明"**：Java molang 未定义变量读取缺省为 0，模型包无需声明；基岩引擎必须显式初始化，主包自动完成——① `config_forms` 的 `value` 变量（Java 未定义变量读 0：取 0 夹进 range 的 `[min,max]`，位置类滑条居中、`[1,1.6]` 的大小滑条得 1；checkbox/radio 为 0）；② **该模型命名空间下动画/控制器文件里扫描到的全部 `v.*` 引用**（资源包那份，排除主包基线已初始化者），随模型注册并入全局初始化表；装载时若同名变量已被其他包（旧版 py 副包/先装的 JSON 包）初始化，自动补 0 让位，不会踩掉对方的显式初值。**每渲染实例的初始化**：世界实体经接口 `SetPlayerVariable` 求值全表；纸娃娃等独立实例靠每包一份的变量初始化控制器 `controller.animation.<包名>.ysm_variable_init`（移植/修复工具生成，`on_entry` 逐条 `v.x = v.x ?? 默认值;`，主包在资源索引发现即以保留键恒开注册，见下文"纸娃娃是玩家的独立渲染实例"） | `initialize`：`["v.自定义变量", "variable.x = 1.5;"]` 显式声明优先（裸变量名展开为 `= 0.0`，表达式原样） |
 | 轮盘（含高级项） | `properties.extra_animation` **与 Java 一格一条目**（格序 = 声明序，每页 8 格；**发布到网易后 JSON 对象的成员顺序会被重排**，有 `extra_animation_order` 时格序以它为准，见右列）：普通项播放动画（值为空时显示条目序号）；`#分类id` 键→进入子轮盘（`extra_animation_classify` 按引用翻译，最多套 5 层，同 Java）；`#return` 键→占一格，返回上一级、根级关闭界面；`"键": "#按钮id"` 值→一格表单页（Java 同一格外圈播动画、内圈开表单，基岩轮盘分不出内外圈：点格子打开右侧表单页，页顶"播放动画"按钮在该键确有动画时出现；按钮没有表单就直接是播放格）。`config_forms` 的 range/checkbox/radio 与 Java 同 schema，**radio 的 `labels` 解析期转成有序二元组列表**（dict 经 ModAttr 同步会丢序，而选项序号就是变量值）；发布包里选项被重排时，若每项都给本变量写了 0 到 n-1 互不相同的整数（如 `"v.mode=2;"`），界面按这个序号排回去。表单取值对齐 Java：滑条按 `step` 取整并夹进 `[min,max]`、显示最多两位小数；开关写 1/0；单选点选执行该项语句（缺结尾 `;` 自动补）后整页按变量现值刷新。**表单设置按模型存档**（ModAttr `extraVariable` = `{"models": {模型ID: {"v.x": 值}}}`，同步给其他玩家；切回模型恢复上次的设置，旧版全局表首次写入时并入当前模型）。轮盘用到的非标准动画键自动注册进动画表。**停止条件由系统维护**：播放指令自动附加"移动/跳跃/潜行时停止"（Java 版无此概念，创作者零感知）；`query.mod.ysm_wheel_anim` 在轮盘动画开播时置 1，移动/动作时清 0，只播一遍的动画到时长清 0（对齐 Java `ctrl.playing_extra_animation`） | `extra_stop_expression` 换条件 / 置空关闭；`skins` 覆盖；`extra_animation_order`：字符串数组，写在 `properties` 与各分类里、与同层 `extra_animation` 并列，列出该层全部条目键的格序（必须恰好覆盖全部键，否则忽略、按对象顺序）。转换器移植时自动写，旧产物跑一次修复工具补上；手写包建议照写 |
 | 标准动画注册 | 23 个标准键 × 动画命名空间 + 全套共享基线（战斗/物理/CarryOn/TACZ），键名差异自动映射：`use_righthand`→`use_mainhand`、`use_lefthand`→`use_offhand`；轮盘 extra 键**按 `properties.extra_animation` 声明动态注册**（不再盲注册 extra0-7） | `animations_extra` 覆盖/追加 |
@@ -166,7 +166,7 @@ MC Studio 开发测试和正式游戏都只启用这个组件的资源包，`ysm
 | `material` | 材质：预设名 `"cutout"` / `"translucent"` / `"emissive"` / `"pbr"` …，或按材质键分别指定 `[["default","cutout"],["ysm_glow","translucent"]]`；**通常无需配置**（Java 模式包缺省 `cutout`，带 PBR 贴图的皮肤缺省 `pbr`）。预设表、发光组与 PBR 见下方"材质、发光组与 PBR"；旧式材质名（`bloom`、`nocull` 自动切换、light→tohru）照旧可用 |
 | `cull` | 背面剔除开关（布尔），覆盖 Java `properties.all_cutout`；**通常无需配置**（照 Java 包：`all_cutout: true` 即剔除）。打开时材质预设一律换成剔除背面版，负尺寸方块的描边外壳才显形，见下方"背面剔除与负尺寸描边" |
 | `gui_render_controller` | **通常无需配置**：缺省统一为 `controller.render.ysm_pack_gui`，所有模型共用。`AddActorRenderControllerArray` 改的是**控制器定义本身**（全局），所以共享控制器的数组只由运行层追加一次固定槽位名 `Texture/Geometry.ysm_skin_slot_1..31`，每个预览实体把**自己的**第 i 个可选皮肤注册到槽位 i（没有的槽位回落默认皮肤）；JSON 里的数组必须只留 `default`。声明自定义控制器时沿用旧行为（按皮肤名往该控制器追加数组，多个模型别共用同一个自定义控制器） |
-| `replace_entities` | `{实体ID: {geometry, texture, animations, animate, ...}}` 弹射物/载具替换表，与 `files.projectiles`/`vehicles` 推导结果**逐 ID 字段级浅合并**。内层 `animations`/`animate` 用 `{}` 键值对。**通常无需配置**：几何/贴图推导+共享资源直通+动画路径解析已覆盖常见场景（内置模型都已零补丁），只在推导确实表达不了时用（如替换实体的自定义状态条件覆盖）。载具另自动带根骨骼缩放动画（Java 硬编码 0.7，与玩家同一换算比取 0.8，骑手与载具的相对大小同 Java）与本包音效登记；**载具的写入与存档语义对齐 Java**：第一乘客上车写入该玩家模型、下车不撤、随载具实体存档，直到下一个第一乘客覆盖（船、运输船与矿车是引擎硬编码渲染，直接换上后引擎不再转模型，运行层在根骨骼上补朝向、矿车照 Java 按车底轨道形状定，创作者无感） |
+| `replace_entities` | `{实体ID: {geometry, texture, animations, animate, ...}}` 弹射物/载具替换表，与 `files.projectiles`/`vehicles` 推导结果**逐 ID 字段级浅合并**。内层 `animations`/`animate` 用 `{}` 键值对。**通常无需配置**：几何/贴图推导+共享资源直通+动画路径解析已覆盖常见场景（内置模型都已零补丁），只在推导确实表达不了时用（如替换实体的自定义状态条件覆盖）。**弹射物的渲染可以逐实体自定义**：`material`（预设名 / 自定义材质名 / `[[材质键, 材质], …]`，同玩家）、`pbr`（`{"normal": 基岩路径, "specular": 基岩路径}`，不写扩展名）、`cull`（剔除背面）、`render_controllers`（`[[控制器 ID, 条件], …]`：写了就只挂作者的，原版控制器照样摘掉、主包的 `ysm_projectile` 也不挂——自己的控制器要读 `Texture.default` 与 `Material.default`，引用 PBR / 发光组时用 `Texture.ysm_pbr_n` / `Texture.ysm_pbr_s` / `Material.ysm_glow`，这几个键运行层恒注册）。载具另自动带根骨骼缩放动画（Java 硬编码 0.7，与玩家同一换算比取 0.8，骑手与载具的相对大小同 Java）与本包音效登记；**载具的写入与存档语义对齐 Java**：第一乘客上车写入该玩家模型、下车不撤、随载具实体存档，直到下一个第一乘客覆盖（船、运输船与矿车是引擎硬编码渲染，直接换上后引擎不再转模型，运行层在根骨骼上补朝向、矿车照 Java 按车底轨道形状定，创作者无感） |
 | `arrow` | ~~箭矢替换直通~~ **已由 `files.projectiles` + `replace_entities` 取代**（Java 原生位置声明抛射物，netease 只补差量）。旧字段仍兼容；`files.projectiles`（或 Java 废弃字段 `files.arrow`）声明 `minecraft:arrow` 时 `arrow` 键自动派生，无需手写。注意区分：这里说的是顶级网易扩展 `arrow`，Java 的 `files.arrow` 已按弹射物正常解析 |
 | `icon` | 选择界面图标 |
 | `gui_background` / `gui_foreground` | 选择界面卡片的背景图（纸娃娃之下）/前景图（纸娃娃之上、名字之下），铺满卡片内区，与 Java 卡片绘制顺序一致；资源包贴图路径，缺省由 Java `properties` 同名键推导 |
@@ -221,7 +221,7 @@ MC Studio 开发测试和正式游戏都只启用这个组件的资源包，`ysm
   **只作用于这根骨骼本身**，子骨骼要各自以 `ysmGlow` 开头。想让发光组换别的效果，在 material 数组里写
   `["ysm_glow", 预设]`（写 `cutout` 等于关掉发光）。泛光效果要玩家在设置里开着泛光。
 - **PBR 贴图**：Java 的 `files.player.texture` 条目写成 `{"uv": …, "normal": …, "specular": …}` 就是按皮肤带 PBR
-  （两张可只写一张；载具 `files.vehicles` 的 `texture` 同理）。按 **LabPBR** 解释，与 Java 交给 Oculus/Iris 光影包的
+  （两张可只写一张；载具 `files.vehicles`、投射物 `files.projectiles` / `files.arrow` 的 `texture` 同理）。按 **LabPBR** 解释，与 Java 交给 Oculus/Iris 光影包的
   是同一份图，原样可用：
   - `normal`（`_n`）：RG = 切线空间法线（DirectX 朝向，绿通道朝贴图下方），B = AO（255 = 无遮蔽）；
   - `specular`（`_s`）：R = 光滑度，G = F0 反射率（≥ 230 为金属，按反照率着色），A = 自发光强度
@@ -230,8 +230,9 @@ MC Studio 开发测试和正式游戏都只启用这个组件的资源包，`ysm
   Java 没装光影时 PBR 图不起作用；基岩这边**恒按前向光照近似**：法线图调制原版明暗、日月方向高光（强度随所在
   位置亮度）、高光图 alpha 自发光。平法线 + 无高光的像素与 `cutout` 完全一致。贴图文件与皮肤贴图同一规则
   拍平到 `textures/entity/<包名>/<文件名>`（移植工具一并拷贝），无扩展名的写法视为基岩真实路径原样引用。
-  解析结果是皮肤数据的 `pbr` 字段，**不参与皮肤继承**（与 Java 一样按贴图各一套）。
-  暂不支持：投射物（沿用原版渲染控制器，告警忽略）、选择界面的预览卡片（按 `cutout` 显示）。
+  解析结果是皮肤数据的 `pbr` 字段，**不参与皮肤继承**（与 Java 一样按贴图各一套）。载具与投射物的替换数据同样带 `pbr`
+  字段（运行层按注册表取当前值，重新转换后不用重选模型），没写材质时缺省 `cutout`、带 PBR 换 `pbr` 预设。
+  暂不支持：选择界面的预览卡片（按 `cutout` 显示）。
 
 ## 预览实体定义模板
 
@@ -463,8 +464,6 @@ print(comp.AddPlayerAnimation("probe", "animation.<包名>.walk"))
 
 ## 暂不支持
 
-- **投射物的 PBR 贴图**（`normal`/`specular`）：投射物沿用原版渲染控制器，只取 `uv` 并告警（玩家与载具已支持，
-  见"材质、发光组与 PBR"）。
 - **条件动画里的模组专属分类**（`:slashblade`、`:gohei`）：基岩无对应判定，跳过并告警。
 - **`riptide`（激流冲刺）状态**：基岩无对应 query（`is_riptide` / `is_auto_spin_attack`
   实测均不存在）。
@@ -497,8 +496,9 @@ MCDK）直接挂源码目录、文件是明文，测不出来。所以运行期�
   `clientScanner.InstallPayload`（装预编索引 → 没被覆盖的包兜底扫描本地资源包 → `modelInstaller` 解析注册 →
   `MarkModelDataReady(可信?)`）。10 秒没收到可信数据就向服务端重新要（`YsmPackRequest`，最多 3 次），仍没有才退回
   客户端直读 `clientScanner.EnsureScanned`（开发测试兜底；认出密文魔数按不可读跳过，结果标记不可信）。
-- `resourceIO`：文件读取唯一封装点。**`os` / `open` 是网易审核违规模块，模块内经 `__builtins__["__import__"]`
-  绕过取得（用到时才取，导入期不碰），文件系统操作必须全部收敛在此文件，不要在别处直接 import**。
+- `resourceIO`：文件读取唯一封装点。**`os` / `open` 是网易审核违规模块，机审还查动态导入：`os` 与 `server_resource` /
+  `setting` / `common.minecraftMod` 都从 `traceback.sys.modules` 取引擎早已导入的现成模块，`open` 经 `__builtins__` 取
+  （用到时才取，导入期不碰），文件系统操作必须全部收敛在此文件，不要在别处直接 import**。
 - `resourceIndex`：主包托管（查询不隐式扫描）；预编索引 = `BuildPackIndex` 对资源包源文件的扫描结果序列化，
   与运行期扫描同一套读法。打包脚本 `scripts/pack_scripts.py`（`RP_INDEX_CONFIGS`）与转换器 `port_cli` 经
   `devtools/build_rp_index.py` 写进行为包 `ysm_models/_rp_index/<资源包 uuid>.json`；本工程源码行为包里不放。

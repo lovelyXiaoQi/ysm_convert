@@ -218,7 +218,8 @@ def _RegistryReplaceEntry(modelDict, entityType):
 
 
 def ReplacePbrFromRegistry(modelDict, replaceData, entityType):
-    """载具替换数据的当前 PBR 贴图: 取注册表里该模型对这个实体类型的替换表(没有 pbr → {}); 查不到 → 标记自带的"""
+    """替换实体标记(载具 / JSON 模型包弹射物)的当前 PBR 贴图: 取注册表里该模型对这个实体类型的替换表(没有 pbr → {});
+    查不到 → 标记自带的"""
     replace = _RegistryReplaceEntry(modelDict, entityType)
     if replace is not None:
         return replace.get("pbr") or {}
@@ -226,7 +227,8 @@ def ReplacePbrFromRegistry(modelDict, replaceData, entityType):
 
 
 def ReplaceMaterialFromRegistry(modelDict, replaceData, entityType):
-    """载具替换数据的当前材质声明 (material, 剔除背面开关): 取注册表里该模型对这个实体类型的替换表; 查不到 → 标记自带的。
+    """替换实体标记(载具 / JSON 模型包弹射物)的当前材质声明 (material, 剔除背面开关): 取注册表里该模型对这个实体类型的
+    替换表; 查不到 → 标记自带的。
     重新转换改了材质、或标记早于剔除背面开关, 都不用等主人重选模型"""
     replace = _RegistryReplaceEntry(modelDict, entityType)
     source = replace if replace is not None else replaceData
