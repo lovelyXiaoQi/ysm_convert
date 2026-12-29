@@ -89,6 +89,8 @@ from script_controller import ConvertScript, ScriptNotConvertible  # noqa: E402
 import java_runtime_bindings as runtime_bindings  # noqa: E402
 # Java 自定义函数(functions/*.molang): fn.* 内联、音效调用改写成主包宿主请求、事件体编译(见 java_functions.py 注)
 import java_functions  # noqa: E402
+
+import face_layers  # noqa: E402
 # 材质预设表与主包运行层同一份(转换选项的预设名据此认, 见 ApplyMaterialOptions)
 from ysmModelScripts.core.materialResolver import MATERIAL_PRESETS  # noqa: E402
 
@@ -7381,6 +7383,75 @@ def ApplyPassengerLocators(manifest, table):
     return False
 
 
+# ---- 叠得太近的面推开(Java 的顶点是单精度, 眼睛、花纹这些贴图层只抬高 0.001 像素也分得出前后; 基岩按半精度存, 镜头一动就来回闪) ----
+# 几何、贴图都写好以后做, 移植与修复共用。处理过的在 ysm.json 顶层记着 layer_gap(隔开了多少像素), 再跑直接跳过: 一叠十几层的
+# 每层之间只能隔得小一点, 不记的话每修复一次又往外推一截
+LAYER_GAP_KEY = "layer_gap"
+
+
+def _LayerGeometries(files):
+    """包里要看的几何 → OrderedDict(几何文件名 → [贴图文件名])。玩家的主模型、手臂配全部皮肤, 替换实体配自己的贴图"""
+    def fileName(entry):
+        rel = entry.get("uv") if isinstance(entry, dict) else entry
+        return RpTextureFile(rel) if isinstance(rel, (str, unicode)) and rel else None  # noqa: F821
+
+    out = OrderedDict()
+    player = files.get("player") or {}
+    declared = player.get("texture") or []
+    skins = [fileName(entry) for entry in (declared if isinstance(declared, list) else [declared])]
+    for key in player.get("model") or {}:
+        out["{}.geo.json".format(key)] = list(skins)
+    for _section, _entityIds, entry, modelSegment, _namespace in ReplacedTargets(files):
+        names = out.setdefault("{}.geo.json".format(modelSegment), [])
+        if fileName(entry.get("texture")) not in names:
+            names.append(fileName(entry.get("texture")))
+    return out
+
+
+def SeparatePackLayers(packName):
+    """一个包的几何里叠得太近、在基岩里会闪的面推开一点(找法和推法见 face_layers) → 报告行; 处理过的包、旧版写法的包(几何不在自己的
+    目录里)什么都不做"""
+    manifestPath = PackManifestPath(packName)
+    folder = os.path.join(RP, "models", "entity", packName)
+    if not os.path.isfile(manifestPath) or not os.path.isdir(folder):
+        return []
+    manifest = LoadJson(manifestPath)
+    if manifest.get(LAYER_GAP_KEY) == face_layers.GAP:
+        return []
+    report, known, looked = [], {}, False
+
+    def texture(name):
+        if name not in known:
+            known[name] = None
+            path = os.path.join(RP, "textures", "entity", packName, name)
+            if os.path.isfile(path):
+                try:
+                    with open(path, "rb") as handle:
+                        known[name] = face_layers.ReadTexture(handle.read())
+                except face_layers.TextureError as error:
+                    report.append(u"  贴图 {} 读不了({}), 没拿它查叠得太近的面".format(name, error.args[0]))
+        return known[name]
+
+    for geoFile, names in _LayerGeometries(manifest.get("files") or {}).items():
+        path = os.path.join(folder, geoFile)
+        images = [image for image in (texture(name) for name in names if name) if image is not None]
+        if not images or not os.path.isfile(path):
+            continue
+        data, moved, looked = LoadJson(path), 0, True
+        for geometry in data.get("minecraft:geometry") or []:
+            head = geometry.get("description") or {}
+            if geometry.get("bones") and head.get("texture_width") and head.get("texture_height"):
+                moved += face_layers.Separate(geometry["bones"], head["texture_width"], head["texture_height"], images)
+        if moved:
+            DumpJson(path, data)
+            report.append(u"  几何 {} 里叠得太近、镜头一动会闪的面推开到 {} 像素: 动了 {} 个方块(一般推 0.05 像素以内, 看不出样子变了)".format(
+                geoFile, face_layers.GAP, moved))
+    if looked:
+        manifest[LAYER_GAP_KEY] = face_layers.GAP
+        DumpJson(manifestPath, manifest)
+    return report
+
+
 # 原版马系实体(马/驴/骡/骷髅马/僵尸马, 资源包 entity/<名>_v1|v2.entity.json)的 scripts 按骨骼名查询:
 # v2 pre_animation 每帧 query.bone_aabb('leg1a'), v1 initialize 查 bone_origin('leg1a'/'leg3a') 与 bone_rotation('head')。
 # 替换成载具几何后这些骨骼不在, 引擎每次求值报 "Could not find specified bone"(2026-09-23 实机: 狐狸车)。实体脚本
@@ -9088,8 +9159,10 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
     # 顺序数组引用轮盘条目键，等 Molang 字符串改写完成再写入。
     for section, order in wheelOrders:
         section["extra_animation_order"] = order
+    manifest.pop(LAYER_GAP_KEY, None)  # 几何是从 Java 源重写的, 没推开过
     DumpJson(os.path.join(bpDir, "ysm.json"), manifest)
     report.append(u"声明 → {}".format(_DisplayPath(os.path.join(bpDir, "ysm.json"))))
+    report.extend(SeparatePackLayers(packName))
 
     # ---- 物理函数键 → 状态变量留痕(创作者调试 v.ysm_so_<键>_y 时对照) ----
     molangReport.update(physics.report)

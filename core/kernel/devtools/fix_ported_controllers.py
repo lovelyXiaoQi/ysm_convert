@@ -1357,6 +1357,8 @@ def _FixPackSteps(packName):
     _WrapGlideRoot(packName, report)
     _WrapSlidePosture(packName, report)
     _RebuildFirstPersonArm(packName, report)
+    # 叠得太近会闪的面推开(port.SeparatePackLayers): 排在改几何的步骤之后, 早先移植的包没有做过
+    report.extend(port.SeparatePackLayers(packName))
     # 收尾: 引擎把"同一变量跟不同常量比较"的加法项当同类项合并(见 molang_syntax.SeparateLikeTermComparisons 注)
     likeTerms = port.SeparatePackLikeTerms(packName)
     if likeTerms:
