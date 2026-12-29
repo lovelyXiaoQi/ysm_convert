@@ -177,7 +177,8 @@ _CONDITION_PREFIXES = [
 # Java 通道注册顺序(PlayerControllerCollection.init)即应用顺序, 同骨骼**后者覆盖前者**:
 #   pre_parallel → vehicle → main → hold_offhand → hold_mainhand → swing → use
 #   → passenger → carry_on → cap → parallel → armor
-# (女仆 MaidControllerCollection 在 use 与 passenger 之间多一条 maid.misc: 祈求 beg, 由 _BuildConditionalAnimates 排在 use 之后)
+# (女仆 MaidControllerCollection 在 use 与 passenger 之间多一条 maid.misc: 下棋输赢 game_win / game_lost 与祈求 beg, 由
+#  _BuildConditionalAnimates 排在 use 之后)
 # 同一通道内 Java 只播一条(条件互斥), 故只有**通道之间**的先后需要复刻 —— animate 表
 # 按此排序, 通道内顺序无关。缺席者(自定义前缀)排在已知通道之后, 保持原有相对次序。
 _CONDITION_CHANNEL_ORDER = {
@@ -454,6 +455,13 @@ _JAVA_GLIDE_FIX_KEY = "ysm_java_glide_fix"
 _JAVA_GLIDE_FIX_ANIMATION = "animation.ysm.java_glide_fix"
 _JAVA_GLIDE_STATE_KEY = "ysm_java_glide_state"
 _JAVA_GLIDE_STATE_CONTROLLER = "controller.animation.ysm.java_glide_state"
+# 车万女仆下完棋的输赢动作(TLM_MISC_TESTS 的 game_win / game_lost): 主包资源包 animation_controllers/java_mode/
+# game_result.animation_controllers.json, 没有输赢 / 赢 / 输三态。Java 每盘重新起播, 直挂条目的时钟不回零(见
+# _ONESHOT_SWING_KEY 上方注): 默认模型这两条一圈 100 秒、动作只在第 1~5 秒, 直挂的话第二盘接着上一盘停下的地方走,
+# 看不到动作 —— 故挂共享控制器, 进态从头播。只在女仆身上跑(玩家的女仆身份恒 0)
+_JAVA_GAME_RESULT_KEYS = ("game_win", "game_lost")
+_JAVA_GAME_RESULT_KEY = "ysm_java_game_result"
+_JAVA_GAME_RESULT_CONTROLLER = "controller.animation.ysm.java_game_result"
 # 蹲下的渲染偏移(2026-09-23 作者反馈"蹲下浮空"): Java 原版 PlayerRenderer.getRenderOffset 在 isCrouching() 时把整个玩家
 # 下移 0.125 格, EntityRenderDispatcher 在抛 RenderPlayerEvent.Pre 之前就平移好了, YSM 的 CustomPlayerRenderer 在事件里
 # 接管渲染照样吃到 —— 模型自己的 sneak/sneaking 动画之外还叠这 0.125 格, 作者按这个总量调的脚底。基岩没有这一步(原版靠
@@ -2127,6 +2135,17 @@ def _ApplyOneShotControllers(namespace, ownKeys, ctlEntries, conditionalAnimates
     return ctlEntries, conditionalAnimates, fpArmAnimates, stateAnimates
 
 
+def _ApplyGameResultController(conditionalAnimates, ctlEntries):
+    """下棋输赢的两条直挂条目 → 共享控制器(见 _JAVA_GAME_RESULT_KEYS 上方注), 位置不变; 通道覆盖伴生照旧直挂。
+    两条没齐(默认动画基线缺席、包里又只有一条)时不换: 控制器两态各引用一条, 缺的那条引擎会报找不到动画"""
+    if not set(_JAVA_GAME_RESULT_KEYS).issubset(key for key, _condition in conditionalAnimates):
+        return conditionalAnimates, ctlEntries
+    conditionalAnimates, _hit = _SubstituteOneShot(
+        conditionalAnimates, lambda key: key in _JAVA_GAME_RESULT_KEYS, _JAVA_GAME_RESULT_KEY,
+        "{}&&{}>0.5".format(_CONTROLLER_ANIMATE_GATE, QUERY_IS_MAID))
+    return conditionalAnimates, list(ctlEntries) + [(_JAVA_GAME_RESULT_KEY, _JAVA_GAME_RESULT_CONTROLLER)]
+
+
 def _ReadControllerFileEntries(relPath, readTextFunc, warnings, foundVars=None):
     """读取单个 BP 副本控制器文件 → ([(键, 控制器ID)...], [(键, "1")...], 是否读到)。
 
@@ -2466,14 +2485,17 @@ def _BuildConditionalAnimates(animKeys, warnings, keyPrefix="", extraGate=None,
                 parts.append(extraGate)
             entries.append((keyPrefix + fallbackKey, "&&".join(parts)))
 
-    # 车万女仆的祈求(Java maid.misc 通道 / MaidMiscPredicate: 主人手持诱惑物品(缺省蛋糕)时循环播 beg), 通道在 use 之后、
-    # passenger / carry_on 之前。只在主域合成(第一人称手臂域的 fp.arm.misc 是空谓词); 棋局输赢 game_win / game_lost
-    # 基岩没有棋盘, 不合成。判据由网易版车万女仆的运行层写在女仆身上, 玩家身上恒为缺省 0
-    if javaMode and not keyPrefix and TLM_BEG_KEY in availableKeys:
-        condition = "&&".join(guards + [_TLM_BEGGING_TEST])
-        if extraGate:
-            condition = "{}&&{}".format(condition, extraGate)
-        entries.append((TLM_BEG_KEY, condition))
+    # 车万女仆的 misc 通道(Java maid.misc / MaidMiscPredicate): 坐在棋盘边下完一盘循环播 game_win / game_lost, 没有输赢时主人
+    # 手持诱惑物品(缺省蛋糕)就循环播 beg; 通道在 use 之后、passenger / carry_on 之前。只在主域合成(第一人称手臂域的
+    # fp.arm.misc 是空谓词)。判据由网易版车万女仆的运行层写在女仆身上, 玩家身上恒为缺省 0
+    if javaMode and not keyPrefix:
+        for miscKey, miscTest in TLM_MISC_TESTS.items():
+            if miscKey not in availableKeys:
+                continue
+            condition = "&&".join(guards + [miscTest])
+            if extraGate:
+                condition = "{}&&{}".format(condition, extraGate)
+            entries.append((miscKey, condition))
 
     # vehicle$<实体ID>: 按骑乘实体类型判定(Java ConditionalVehicle)
     head = _VEHICLE_CONDITION_PREFIX + "$"
@@ -2555,30 +2577,39 @@ def _BuildConditionalAnimates(animKeys, warnings, keyPrefix="", extraGate=None,
 # /sneaking(潜行兜底; 原生潜行并上枪械模组的下蹲, 见 JAVA_SNEAK_POSE) > run(isSprinting)/walk(移动量>0.05)/idle。
 # "移动中"阈值 0.05 对齐 Java MIN_SPEED(limbSwingAmount 域 ≈ modified_move_speed)。
 # riptide 不纳入: 基岩无 is_auto_spin_attack(实测 expression not valid)。
+# 骑马那条 ride: Java 是 vehicle instanceof Saddleable —— 马类(AbstractHorse)全算, 骆驼、羊驼也在里面(漏了它们就落到兜底的 sit)
 _RIDE_SADDLE_TEST = ("query.is_riding_any_entity_of_type('minecraft:horse',"
                      "'minecraft:donkey','minecraft:mule','minecraft:skeleton_horse',"
-                     "'minecraft:zombie_horse')")
+                     "'minecraft:zombie_horse','minecraft:camel','minecraft:camel_husk',"
+                     "'minecraft:llama','minecraft:trader_llama')")
 _JAVA_RIDING_GROUP_TEST = "query.is_riding"
 # ---- 车万女仆(Java compat/touhoulittlemaid)----
 # 女仆套 YSM 模型时复用玩家的整套模型资源, 主链只多两处女仆专属(MaidControllerCollection):
 # ① 坐下(YsmMaidMainPredicate: sit, HIGH 级 —— 排在 ladder 三态之后、飞行之前; 与骑乘链兜底的 sit 是同一条动画,
 #    合成时两条进入路径并成一个成员, 见 _MergeRepeatedMembers);
 # ② 骑着女仆座位时按娱乐类型播动画(MaidVehiclePredicate: EntitySit 的 joy type), 在 carryon:princess 之后、sit 兜底之前。
-# 主链之外还有 misc 通道的祈求 beg(条件动画, 见 _BuildConditionalAnimates)。
+# 主链之外还有 misc 通道的下棋输赢与祈求(条件动画, 见 TLM_MISC_TESTS 与 _BuildConditionalAnimates)。
 # 判据量由女仆模组的运行层写在女仆实体上(玩家身上恒为主包注册的缺省值 0): 坐下 = Java tlm.is_sitting、祈求 = Java
-# tlm.is_begging、座位类型码(TLM_SEAT_CODES)、女仆身份 = Java ysm.is_maid(移植工具把这些 Java molang 映射到同名 query)。
+# tlm.is_begging、座位类型码(TLM_SEAT_CODES)、女仆身份 = Java ysm.is_maid(移植工具把这些 Java molang 映射到同名 query);
+# 下棋输赢 = Java MaidGameRecordManager 的 0 没有 / 1 女仆赢 / 2 女仆输(动画判据专用, 没有对应的 molang 映射)。
 QUERY_TLM_IS_SITTING = "query.mod.ysm_tlm_is_sitting"
 QUERY_TLM_IS_BEGGING = "query.mod.ysm_tlm_is_begging"
+QUERY_TLM_GAME_RESULT = "query.mod.ysm_tlm_game_result"
 QUERY_TLM_SEAT = "query.mod.ysm_tlm_seat"
 QUERY_IS_MAID = "query.mod.ysm_is_maid"
 TLM_SEAT_CODES = OrderedDict([("gomoku", 1), ("bookshelf", 2), ("computer", 3), ("keyboard", 4), ("picnic", 5)])
-TLM_BEG_KEY = "beg"
+# misc 通道的动画 → 判据(Java MaidMiscPredicate: 同一时刻只播一条, 输赢压过祈求)。Java 另要求她还坐在座位上: 起身、棋盘被拆、
+# 重来一盘时女仆模组的服务端就把输赢清成 0, 这里只看输赢。整包解析时输赢两条再换成共享控制器(_ApplyGameResultController)
+TLM_MISC_TESTS = OrderedDict([
+    ("game_win", QUERY_TLM_GAME_RESULT + "==1"),
+    ("game_lost", QUERY_TLM_GAME_RESULT + "==2"),
+    ("beg", "{}==0&&{}>0.5".format(QUERY_TLM_GAME_RESULT, QUERY_TLM_IS_BEGGING)),
+])
 _TLM_SITTING_TEST = QUERY_TLM_IS_SITTING + ">0.5"
-_TLM_BEGGING_TEST = QUERY_TLM_IS_BEGGING + ">0.5"
 _JAVA_STATE_GROUPS = [
     ("query.death_ticks>0", [("death", None)]),
     # 骑乘链(Java VehiclePredicate): vehicle$ 条件动画(动态成员, 见
-    # _BuildJavaStateAnimates)> ride_pig(猪/炽足兽) > ride(鞍乘马族) > boat
+    # _BuildJavaStateAnimates)> ride_pig(猪/炽足兽) > ride(马、骆驼、羊驼) > boat
     # > carryon:princess(被玩家抱起=骑玩家, 主包 riding 值 5) > sit 万用兜底
     (_JAVA_RIDING_GROUP_TEST, [
         ("ride_pig", "query.is_riding_any_entity_of_type('minecraft:pig',"
@@ -4063,6 +4094,7 @@ def ParseYsmJson(jsonDict, packName, readTextFunc=None):
         # 挥击/使用族随后整体换成一次性通道状态机条目(伴生已写在状态里)
         conditionalAnimates = _AttachOwnershipCompanions(
             conditionalAnimates, mergedAnimKeys, netease.get("channel_ownership"))
+        conditionalAnimates, autoCtlEntries = _ApplyGameResultController(conditionalAnimates, autoCtlEntries)
     fpArmAnimates = _BuildFpArmAnimates(fpArmEntries, warnings) if fpArmEntries else []
 
     # Java 状态动画驱动: 旧版 controller.animation.ysm.* 状态机引用的是 idle_0/

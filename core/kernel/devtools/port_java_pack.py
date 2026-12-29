@@ -67,7 +67,7 @@ from ysmModelScripts.packLoader.packParser import (  # noqa: E402
     EscapeConditionKey, IsSupportedTacAnimationName, JAVA_CRAWL_POSE, JAVA_SNEAK_POSE, JAVA_TO_BEDROCK_ENTITY_IDS,
     JavaStateLoopType, SLIDE_POSTURE_WRAPPERS, _BASELINE_COMPAT_PREFIX,
     PASSENGER_LOCATOR_KEY, ReplacedModelDecl, QUERY_IS_MAID, QUERY_TLM_IS_SITTING, QUERY_TLM_IS_BEGGING,
-    TLM_BEG_KEY, TLM_SEAT_CODES,
+    TLM_MISC_TESTS, TLM_SEAT_CODES,
     ReplacedTargets, TacAnimationRole, _ONESHOT_TAC_FIRE_KEY, _TacFireMembers, _BuildTacHoldAnimates,
     RpSafeBaseName, AVATAR_FILE_PATTERN, ROULETTE_TWIN_SUFFIX, WheelEntryKeys,
     StripJsonComments, _BuildConditionalAnimates, _BuildJavaStateAnimates, _CLASSIFY_TESTS,
@@ -144,8 +144,8 @@ ARM_ANIMATION_KEYS = ("fp_arm", "arm")
 # 枪械槽位 tac 例外, 默认移植: 基岩的枪械模组(Eplus军械库等)按旧版协议写 v.tac.*, 主包运行层归一成 Java 口径,
 # 解析器按 Java 三通道合成播放(packParser._TAC_HOLD_GUN 上方注); 只带基岩驱动得了的那些(SlotSkipNames)。
 # 车万女仆槽位 tlm 同样默认移植: 网易版车万女仆给女仆套 YSM 模型, 骑女仆座位时按娱乐类型播这些动画(packParser 骑乘链的
-# 女仆座位成员, TLM_SEAT_CODES), 主人拿着蛋糕时播祈求 beg(packParser 的 misc 通道条件动画, TLM_BEG_KEY); 只带这两类,
-# 雕像 / 手办 / 棋局输赢 / 扫帚 / 椅子与女仆物品的条件动画基岩驱动不了
+# 女仆座位成员, TLM_SEAT_CODES), 下完棋播 game_win / game_lost、主人拿着蛋糕时播祈求 beg(packParser 的 misc 通道条件动画,
+# TLM_MISC_TESTS); 只带这两类, 雕像 / 手办 / 扫帚 / 椅子与女仆物品的条件动画基岩驱动不了
 MOD_ANIMATION_KEYS = (
     "parcool", "swem", "slashblade",
     "immersive_melodies", "irons_spell_books",
@@ -163,11 +163,11 @@ JAVA_PLAYER_ANIMATION_SLOTS = (
 def SlotSkipNames(slotKey, srcPath):
     """槽位里基岩驱动不了的 Java 动画原名 → 集合; 其他槽位 → 空集:
     - 枪械槽位 tac: 逐枪条件动画(协议里没有枪 ID)、Java 不播的类型后缀如 minigun、手雷、别的模组的动画;
-    - 车万女仆槽位 tlm: 女仆座位动画(TLM_SEAT_CODES)与祈求(TLM_BEG_KEY)以外的全部"""
+    - 车万女仆槽位 tlm: 女仆座位动画(TLM_SEAT_CODES)与 misc 通道的下棋输赢、祈求(TLM_MISC_TESTS)以外的全部"""
     if slotKey == TAC_ANIMATION_KEY:
         supported = IsSupportedTacAnimationName
     elif slotKey == TLM_ANIMATION_KEY:
-        supported = lambda name: name in TLM_SEAT_CODES or name == TLM_BEG_KEY  # noqa: E731
+        supported = lambda name: name in TLM_SEAT_CODES or name in TLM_MISC_TESTS  # noqa: E731
     else:
         return set()
     try:
@@ -2624,11 +2624,11 @@ def ApplyJavaLoopSemantics(shortKey, body):
     - 主手挥击族(swing$/#/:, swing_hand): Java 听 JSON、缺省 PLAY_ONCE + 尾过渡 →
       未写循环者同样改 hold_on_last_frame, 淡出由 ysm_swing 的 cooldown 完成
       (loop:true 者保持: 触发消失即走);
-    - 车万女仆的祈求 beg: misc 通道(MaidMiscPredicate)用 playLoopAnimation 播, 强制 LOOP。
+    - 车万女仆 misc 通道的下棋输赢与祈求(TLM_MISC_TESTS): MaidMiscPredicate 用 playLoopAnimation 播, 强制 LOOP。
     """
     raw = body.get("loop")
     current = _NormalizeLoopValue(raw)
-    loopType = "loop" if shortKey == TLM_BEG_KEY else JavaStateLoopType(shortKey)
+    loopType = "loop" if shortKey in TLM_MISC_TESTS else JavaStateLoopType(shortKey)
     # 枪械 hold / fire 通道: TacCompatInner 设动画时显式给循环类型(hold 通道 LOOP、fire 通道 PLAY_ONCE), 文件里的 loop
     # 不算(AnimationPlayer.setAnimation 的 loopTypeOverride); PLAY_ONCE 同挥击族改 hold_on_last_frame(出态不露底)
     tacRole = TacAnimationRole(shortKey)
@@ -6163,7 +6163,7 @@ _OVERRIDE_CONDITION_RANKS = {
 _CARRY_ON_RANK = (18, "player_carry_on")
 _ONESHOT_SWING_RANK = (12, "player_swing")
 _ONESHOT_USE_RANK = (15, "player_use")
-# 车万女仆的 misc 通道(祈求 beg; MaidControllerCollection: post_use 之后、passenger 之前)
+# 车万女仆的 misc 通道(下棋输赢与祈求, TLM_MISC_TESTS; MaidControllerCollection: post_use 之后、passenger 之前)
 _MAID_MISC_RANK = (16.5, "maid_misc")
 # 枪械: hold 通道条件动画与 hold_mainhand 同通道, fire 通道状态机在 post_hold 之后、pre_swing 之前
 _TAC_HOLD_RANK = _OVERRIDE_CONDITION_RANKS["hold_mainhand"]
@@ -6196,7 +6196,7 @@ def _DirectConditionRank(key):
         return _OVERRIDE_CONDITION_RANKS.get(parsed[0][0])
     if _UnescapeConditionKey(key).startswith("carryon:") or key.startswith("carryon_"):
         return _CARRY_ON_RANK
-    if key == TLM_BEG_KEY:
+    if key in TLM_MISC_TESTS:
         return _MAID_MISC_RANK
     return None
 
@@ -8559,7 +8559,7 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
         if tacSkipped:
             reason = (u"枪械动画: 跳过基岩驱动不了的 {} 条(逐枪条件动画 / 非 pistol·rifle·rpg 类型 / 手雷等): {}{}"
                       if key == TAC_ANIMATION_KEY else
-                      u"车万女仆动画: 跳过基岩驱动不了的 {} 条(只带女仆座位动画): {}{}")
+                      u"车万女仆动画: 跳过基岩驱动不了的 {} 条(只带女仆座位、下棋输赢与祈求动画): {}{}")
             report.append(reason.format(
                 len(tacSkipped), u", ".join(sorted(tacSkipped)[:6]), u" ..." if len(tacSkipped) > 6 else u""))
         count, dropped, (vectorFixes, stmtFixes, loopFixes, physicsFixes, sanitizeFixes,

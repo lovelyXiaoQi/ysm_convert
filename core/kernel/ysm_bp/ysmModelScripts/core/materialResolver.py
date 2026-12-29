@@ -82,17 +82,62 @@ PBR_NO_SPECULAR_TEXTURE = "textures/ysm/pbr_none_s"
 GLOW_MATERIAL_KEY = "ysm_glow"
 GLOW_DEFAULT_PRESET = "emissive"
 
+# 渲染龙(RenderDragon)下 YSM 自带 GLSL 的材质 → 原版材质。渲染龙不认资源包里的 GLSL: 精致画质下这些材质还画得出来,
+# 一开"灵动视效"(延迟渲染)整个模型都不显示(2026-12-04 实机; 同一个模型换成原版 entity_alphatest 就显示)。渲染龙下一律换成
+# 原版对应的材质(前向 / 延迟都有), 代价是没有描边变体、PBR、裁切阈值回到原版的 0.5; 旧式材质(贴图 alpha 当发光)的发光像素
+# 被原版 alpha 测试裁掉, 本体照常。运行层启动时按渲染引擎设一次(SetRenderDragon; 主包 dataBridge, 女仆内核宿主同理)
+RENDER_DRAGON_MATERIALS = {
+    "ysm_cutout": "entity_alphatest",
+    "ysm_cutout_outline": "entity_alphatest",
+    "ysm_pbr": "entity_alphatest",
+    "ysm_pbr_outline": "entity_alphatest",
+    "ysm_cutout_cull": "entity_alphatest_one_sided",
+    "ysm_cutout_cull_outline": "entity_alphatest_one_sided",
+    "ysm_pbr_cull": "entity_alphatest_one_sided",
+    "ysm_pbr_cull_outline": "entity_alphatest_one_sided",
+    "ysm_translucent": "entity_alphablend",
+    "ysm_translucent_cull": "entity_alphablend",
+    "ysm_emissive": "entity_emissive_alpha",
+    "ysm_emissive_cull": "entity_emissive_alpha_one_sided",
+    "bloom": "entity_alphatest_one_sided",
+    "bloom_plus": "entity_alphatest_one_sided",
+    "tohru": "entity_alphatest_one_sided",
+    "saury": "entity_alphatest_one_sided",
+    "bloom_nocull": "entity_alphatest",
+    "bloom_plus_nocull": "entity_alphatest",
+    "emissivealphablend": "entity_emissive_alpha",
+    "emissiveadditive": "entity_emissive_alpha",
+    "emissiveadditivealpha": "entity_emissive_alpha",
+}
+_renderEngine = {"renderDragon": False}  # 热重载保留旧模块的全局字典: 只增不改键
+
+
+def SetRenderDragon(enabled):
+    """渲染引擎是不是渲染龙(一局里不会变, 运行层启动时设一次): 是的话 ResolvePreset 把 YSM 自带的材质换成原版的"""
+    _renderEngine["renderDragon"] = bool(enabled)
+
+
+def IsRenderDragon():
+    return _renderEngine["renderDragon"]
+
+
+def _ForRenderEngine(name):
+    if _renderEngine["renderDragon"]:
+        return RENDER_DRAGON_MATERIALS.get(name, name)
+    return name
+
 
 def ResolvePreset(name, outlineEnabled=False, cull=False):
-    """预设名 → 具体材质名(按描边开关取变体); cull = 剔除背面开关, 先换成剔除背面的孪生。非预设名原样返回"""
+    """预设名 → 具体材质名(按描边开关取变体); cull = 剔除背面开关, 先换成剔除背面的孪生。非预设名原样返回。
+    渲染龙下 YSM 自带的材质(预设算出来的、作者直接写的)换成原版的(RENDER_DRAGON_MATERIALS), 别的材质名照旧"""
     if not isinstance(name, _STRING_TYPES):
         return name
     if cull:
         name = CULL_TWINS.get(name, name)
     variants = MATERIAL_PRESETS.get(name)
     if variants is None:
-        return name
-    return variants[1] if outlineEnabled else variants[0]
+        return _ForRenderEngine(name)
+    return _ForRenderEngine(variants[1] if outlineEnabled else variants[0])
 
 
 def _MaterialEntries(material):

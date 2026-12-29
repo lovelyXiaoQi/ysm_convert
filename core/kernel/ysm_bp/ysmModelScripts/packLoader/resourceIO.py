@@ -37,6 +37,7 @@ ENCRYPTED_ERROR = "发布态加密文件(正式服 / 手机上的组件文件加
 _modules = {}
 _stats = {"encrypted": 0}
 _warned = set()
+_renderEngine = {}  # IsRenderDragon 读过一次的结果
 
 
 def _Builtin(name):
@@ -153,6 +154,26 @@ def GetResourcePacksRoot():
         return _ToUnicodePath(setting.get_resource_packs_path())
     except Exception:
         return None
+
+
+def IsRenderDragon():
+    """玩家选的渲染引擎是不是渲染龙(RenderDragon; 网易大厅设置里切换, 写在客户端 options.txt 的 gfx_renderengine,
+    1 = 渲染龙, 其余 / 缺省 = OpenGL)。取法同引擎 mod/client/clientApp: setting.get_option('gfx_renderengine') == 1。
+    切换要重启游戏, 一局里不会变, 读一次记下; 取不到(旧引擎没有这个选项、隐藏模块不在)按 OpenGL。
+    渲染龙不认资源包里的 GLSL: YSM 自带的材质在灵动视效下整个模型画不出来, 渲染龙下换成原版材质
+    (core/materialResolver.RENDER_DRAGON_MATERIALS), 泛光 / 描边后处理停用(业务包 client/render/effectSwitch)。
+    导入期就会被问到, 不能抛错"""
+    if "renderDragon" not in _renderEngine:
+        value = None
+        setting = _GetHiddenModule("setting")
+        getter = getattr(setting, "get_option", None) if setting is not None else None
+        if getter is not None:
+            try:
+                value = getter("gfx_renderengine")
+            except Exception as error:
+                _WarnOnce("renderEngine", "[YSM-PackLoader] 读不到渲染引擎选项, 按 OpenGL: " + _ErrorText(error))
+        _renderEngine["renderDragon"] = str(value).strip() == "1"
+    return _renderEngine["renderDragon"]
 
 
 def GetAddonPaths():

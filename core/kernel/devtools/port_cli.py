@@ -366,7 +366,9 @@ def _ApplyLayout(layout):
         if os.path.isdir(os.path.join(bundled, "animations", port.JAVA_BASELINE_PACK)):
             refRp = bundled
     port.SetLayout(rp=rp, bpModels=bpModels, refRp=refRp, root=root)
-    fix.SetLayout(rp=rp, bpModels=bpModels, root=root)
+    # fix.SetLayout 会再调一遍 port.SetLayout: refRp 漏传的话, 刚指好的默认模型动画又被改回产物自己(里面没有), 转出来的状态机就少了
+    # 默认模型的那些状态(死亡、梯子、持枪待机、女仆的座位……), 2026-12-29 以前发布的转换器都是这样
+    fix.SetLayout(rp=rp, bpModels=bpModels, refRp=refRp, root=root)
     validate.SetLayout(rp=rp, bpModels=bpModels, root=root)
     return {"rp": _Unprefix(rp), "bpModels": _Unprefix(bpModels), "refRp": _Unprefix(refRp or rp),
             "baselinePresent": os.path.isdir(os.path.join(refRp or rp, "animations", port.JAVA_BASELINE_PACK))}
