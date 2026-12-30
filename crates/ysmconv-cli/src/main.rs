@@ -469,7 +469,10 @@ impl StreamingPrinter {
                 state.pending.entry(key).or_default().push(line);
             }
             event::LOG => {
-                if self.details || matches!(e.level.as_deref(), Some("error" | "warn" | "notice")) {
+                if self.details
+                    || e.attention == Some(true)
+                    || matches!(e.level.as_deref(), Some("error" | "warn" | "notice"))
+                {
                     let line = format!("   {}", e.text.as_deref().unwrap_or(""));
                     state.pending.entry(key).or_default().push(line);
                 }

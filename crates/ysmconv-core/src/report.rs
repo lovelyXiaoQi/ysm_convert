@@ -13,6 +13,15 @@ pub struct LogLine {
     pub pack: String,
     pub level: String,
     pub text: String,
+    /// 内核要求列进提醒的 info 行("[i]" 开头, 知道即可: 按规则跳过的模组联动动画等)。
+    pub attention: bool,
+}
+
+impl LogLine {
+    /// 要列进提醒、不带明细的文本输出也要打印的行。
+    pub fn needs_attention(&self) -> bool {
+        self.attention || matches!(self.level.as_str(), "error" | "warn" | "notice")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +53,7 @@ pub struct CollectionWritten {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttentionItem {
     pub pack: String,
-    /// error / warn / notice(要看) / info(知道一下: 中性常量、动画名转小写的按包汇总)。
+    /// error / warn / notice(要看) / info(知道一下: 中性常量、动画名转小写的按包汇总、按规则跳过的动画)。
     pub severity: String,
     pub category: String,
     pub text: String,
@@ -86,6 +95,7 @@ impl PackResult {
         self.errors
             + self.warnings
             + self.notices
+            + self.lines.iter().filter(|l| l.attention).count() as i64
             + molang::rows(&self.molang).len() as i64
             + if self.ok == Some(false) { 1 } else { 0 }
     }
@@ -200,6 +210,7 @@ impl ConversionReport {
                     pack: pack.name.clone(),
                     level: e.level.clone().unwrap_or_else(|| "info".into()),
                     text: e.text.clone().unwrap_or_default(),
+                    attention: e.attention.unwrap_or(false),
                 };
                 pack.lines.push(line);
             }
@@ -279,7 +290,7 @@ impl ConversionReport {
                 });
             }
             for line in &pack.lines {
-                if !matches!(line.level.as_str(), "error" | "warn" | "notice") {
+                if !line.needs_attention() {
                     continue;
                 }
                 let ex = catalog::explain_log(&line.level, &line.text);
@@ -385,7 +396,7 @@ impl ConversionReport {
             for l in &pack.lines {
                 if details {
                     line(&format!("   {}", l.text));
-                } else if matches!(l.level.as_str(), "error" | "warn" | "notice") {
+                } else if l.needs_attention() {
                     line(&format!("   {}", l.text.trim()));
                 }
             }
@@ -623,6 +634,31 @@ mod tests {
         let text = report.to_text(false);
         assert!(text.contains("== a [OK]"));
         assert!(text.contains("体检"));
+    }
+
+    #[test]
+    fn info_lines_marked_by_kernel_become_attention() {
+        let report = replay(&[
+            r#"{"event": "log", "pack": "a", "level": "info", "text": "动画 main → animation.a.* (3 条)"}"#,
+            r#"{"event": "log", "pack": "a", "level": "info", "attention": true, "text": "[i] 跳过模组联动动画 1 组: swem (需要时加 --with-mods)"}"#,
+            r#"{"event": "log", "pack": "a", "level": "notice", "text": "[!] 包里有 1 个动画 / 控制器文件没在 ysm.json 里声明(Java 同样不加载), 没有转换: animations/物理动画.json(16 条)"}"#,
+            r#"{"event": "pack_done", "pack": "a", "ok": true, "seconds": 1, "errors": 0, "warnings": 0, "notices": 1}"#,
+        ]);
+        let attention = report.build_attention();
+        assert_eq!(attention.len(), 2);
+        assert_eq!(
+            (attention[0].severity.as_str(), attention[0].category.as_str()),
+            ("info", "模组联动动画已跳过")
+        );
+        assert_eq!(
+            (attention[1].severity.as_str(), attention[1].category.as_str()),
+            ("notice", "动画文件没声明")
+        );
+        assert_eq!(report.packs[0].attention_count(), 2);
+        // 不带明细的文本报告也打印它们, 普通 info 行不打印
+        let text = report.to_text(false);
+        assert!(text.contains("[i] 跳过模组联动动画") && text.contains("[!] 包里有 1 个"));
+        assert!(!text.contains("动画 main →"));
     }
 
     #[test]

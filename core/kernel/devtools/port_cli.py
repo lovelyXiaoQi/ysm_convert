@@ -27,8 +27,9 @@
     action = finalize: 按包并行转换的收尾, packs 只列成功的包(name / collection), 写合集清单 + 体检。
 
 事件流(stdout, 每行一个 JSON 对象, ASCII 安全; 内核自己的 print 全部改道 stderr 不会混进来):
-    start / pack_start / log(level=info|detail|notice|warn|error) / molang(kind, label, count, attention)
+    start / pack_start / log(level=info|detail|notice|warn|error, attention) / molang(kind, label, count, attention)
     / collection / pack_done / validate_item / validate_done / done
+    log.attention: 只在 info 级的 "[i]" 行上为 true —— 知道即可的提醒(按规则跳过的内容), 宿主同样列进提醒
     molang.kind: map(等价替换) / const(中性常量: 基岩无对应) / zero(置零) / func(函数改写) / warn(退化)
     / lower(动画名转小写) / norm(按 Java 语义规范化) / skip(Java 同样不挂载) / tick(每 tick 脚本) / other
 
@@ -57,8 +58,9 @@ import validate_rp_animations as validate  # noqa: E402
 import build_rp_index  # noqa: E402
 
 # 1.1: molang 事件新增 const / norm / skip / tick 类别; 1.2: options.javaFunctions(实验性开关);
-# 1.3: packs[].material / packs[].cull(材质与背面剔除), 发现结果带 materialProfile(Java 包的材质画像)
-VERSION = "1.3"
+# 1.3: packs[].material / packs[].cull(材质与背面剔除), 发现结果带 materialProfile(Java 包的材质画像);
+# 1.4: log 事件可带 attention(知道即可的提醒)
+VERSION = "1.4"
 _FS_ENCODING = sys.getfilesystemencoding() or "mbcs"
 _PY2 = sys.version_info[0] < 3
 
@@ -71,6 +73,7 @@ _LEVEL_RULES = (
     (re.compile(r"^\s*\[!\]"), "notice"),
     (re.compile(r"^\s+"), "detail"),
 )
+_KNOWN_MARK = u"[i]"      # 知道即可: 级别是 info, 但要列进提醒(与转换器给 molang 提醒用的标记一致)
 # molang 计数标签前缀 → 类别; attention = 汇总文本里带 [!] 的那类(必须人工过目)
 _MOLANG_KINDS = ("map", "zero", "func", "warn", "lower", "norm", "skip", "tick")
 # 内核把"Java 专有量基岩无对应、按语义中性常量处理"与等价替换记在同一类里: 映射表行 `map:名字 -> 字面量`
@@ -429,7 +432,8 @@ def _EmitReport(sink, packName, lines):
         text = _Unprefix(line)
         level = ClassifyLine(text)
         counts[level] += 1
-        sink.Emit("log", pack=packName, level=level, text=text)
+        extra = {"attention": True} if text.startswith(_KNOWN_MARK) else {}
+        sink.Emit("log", pack=packName, level=level, text=text, **extra)
     return counts
 
 

@@ -106,7 +106,7 @@ custom/纸板狐模型包/                    你的组件/
 | 字段 | 支持 | 说明 |
 |---|---|---|
 | `player.model.main` / `arm` | ✅ | 路径写法照抄(实际按 `<包名>` 推导几何 ID);写 `geometry.*` 资源 ID 时**直通**(多包共享/改名几何)。`arm` 有**父链红线**,见第 3 步 |
-| `player.animation` | ✅ | **Java 原生 dict 槽位形态原样可用**(`main`/`extra` 进主域,`arm`/`fp_arm` 进第一人称域);另有更灵活的**列表混排**扩展形态(推荐,见第 5 步)。模组联动槽位(`tac`/`carryon`/`parcool`/`swem`/`slashblade`/`tlm`/`immersive_melodies`/`irons_spell_books`)的处置见第 5.6 节 |
+| `player.animation` | ✅ | **Java 原生 dict 槽位形态原样可用**(`main`/`extra` 进主域,`arm`/`fp_arm` 进第一人称域),自己取的键(`physics`、`物理` 等)也行,见第 5.4 节;另有更灵活的**列表混排**扩展形态(推荐,见第 5 步)。模组联动槽位(`tac`/`carryon`/`parcool`/`swem`/`slashblade`/`tlm`/`immersive_melodies`/`irons_spell_books`)的处置见第 5.6 节 |
 | `player.animation_controllers` | ✅ | 照抄;文件内全部控制器导入并**常开**(对齐 Java"控制器加载即接管") |
 | `player.texture` | ✅ | 字符串与 `{uv}` 形态照抄(皮肤名=文件名去扩展);**PBR(`normal`/`specular`)按 LabPBR 近似渲染**(法线起伏/日月高光/自发光,Java 要装光影才看得到,基岩恒生效;载具与投射物同样支持),见[格式手册·材质、发光组与 PBR](ysm-json-pack-guide.md);另有 `{"皮肤名": "真实路径"}` 扩展形态(皮肤名与文件名不一致/共享贴图) |
 | `projectiles` / `vehicles` / `arrow` | ✅ | 对象形态(2.5.0)与 `match` 数组形态(2.5.2+)都支持,废弃字段 `files.arrow` 按 `minecraft:arrow` 弹射物转换;实体 ID 自动映射 JE↔BE 差异(`minecraft:trident`→`thrown_trident`、`fishing_bobber`→`fishing_hook`);**`#实体tag` 匹配不支持**,请展开写具体实体 ID;`controller` 字段支持(通道名 `projectile.parallel_0-7`/`projectile.main` 等按名接管同名通道,其余通道照常自动播;箭类的 `ysm.in_ground` 近似为在地判据);播放按 Java 通道语义:只有谓词状态键(弹射物 `water`/`fire`/`ground`/`air`,载具 `water`/`ground`/`fly`/`forward`/`idle`/`has_ride`/`not_ride`)与 `parallel0-7`(载具另有 `pre_parallel0-7`)直接播,其余动画只注册;模型文件名里的大写/点号自动规整(`GMA_T.50` → `gma_t_50`);载具按 Java 硬编码缩放 0.7、与玩家同比换算成 0.8(自动外包根骨骼)、第一乘客写入且下车不撤随实体存档,船/运输船/矿车是引擎硬编码渲染,直接换上后由运行层在根骨骼上补朝向(矿车照 Java 按车底轨道形状定);载具模型的定位组 `PassengerLocator*` 照 Java 摆骑手(只取静止位置,见第 8 步) |
@@ -304,6 +304,13 @@ token 会让整份动画文件静默作废**。逐文件处理:
 写 Java 原包路径(`animations/main.animation.json`)也行——按文件名匹配并做
 **命名空间校验**(候选文件必须真含 `animation.<包名>.*`,不会捡走别家的同名文件)。
 Java 原生 dict 槽位形态(`{"main": 路径, "extra": 路径}`)同样原样可用。
+
+键名不限于标准槽位。把并行动画单独放一份文件、登记成 `"物理": "animations/物理动画.json"` 这种写法照常转换:
+文件里的动画与 `main` 并在一起,键和文件名由转换器改成拼音(`wuli.animation.json`)。同一个动画名在几份文件里
+都有时,用**后声明**的那份,与 Java 2.x 一致。(Java 3.0 的开发版只认标准键;想两边都稳妥,就把动画并进 `main`。)
+
+**没在 `ysm.json` 里登记的动画文件不会转换**(Java 也不加载)。转完发现少了动画,先看转换器"开发者提醒"里的
+"动画文件没声明"一项,它列出包里有、却没登记的动画和控制器文件。
 
 #### 5.5 标准动画键
 

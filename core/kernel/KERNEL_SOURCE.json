@@ -1,8 +1,8 @@
 ﻿{
-    "source":  "D:\\tmp\\mw\\ysm12",
-    "commit":  "53b88010c9291663b2c7f4bfee89eb87a111883b",
+    "source":  "D:\\MCStudioDownload\\work\\icegamestudio@163.com\\Cpp\\AddOn\\ysm",
+    "commit":  "19a41a1896cd132aa75c62cb4de74b81e2aac267",
     "dirty":  false,
-    "syncedAt":  "2026-12-29T23:52:52",
+    "syncedAt":  "2026-12-30T13:06:37",
     "modules":  [
                     "devtools\\build_rp_index.py",
                     "devtools\\face_layers.py",

@@ -154,12 +154,15 @@ MOD_ANIMATION_KEYS = (
 )
 TAC_ANIMATION_KEY = "tac"
 TLM_ANIMATION_KEY = "tlm"
-# Java 只按这张表取 files.player.animation 的槽位(RawModelAssembler.PLAYER_MAIN_ANIMATION_TYPES), 表外的键整个不加载 ——
-# 移植同样跳过(作者写错的键、中文键: 后者在资源包文件名 <槽位>.animation.json 上还会撞 ascii 编码错误)
+# files.player.animation 的标准键。**表外的键(作者自取的 "物理" / "physics" 等)照样移植**: 只认这张表的是 3.0 开发版
+# (RawModelAssembler.PLAYER_MAIN_ANIMATION_TYPES), 作者在用的 2.x 不看键名, 声明的文件都并进玩家动画表
+# (依据 2.6.5 的开源重实现 OpenYSM: YSMFolderDeserializer.parseMainEntity / ModelAssemblyFactory), 见 PlanPlayerAnimations
 JAVA_PLAYER_ANIMATION_SLOTS = (
     "main", "arm", "fp_arm", "extra", "tac", "carryon", "parcool", "swem",
     "slashblade", "tlm", "immersive_melodies", "irons_spell_books",
 )
+# 2.x 同样认的旧键名 → 标准键
+JAVA_ANIMATION_SLOT_ALIASES = {"fp.arm": "fp_arm"}
 
 
 def SlotSkipNames(slotKey, srcPath):
@@ -8410,24 +8413,187 @@ def MigrateAnimationSlotDecls(packName, manifest):
     return count
 
 
-def _JavaAnimationCatalog(animationDecl, srcPath, withMods):
-    """玩家模型的 Java 动画原名 → (Java 循环类型, Java 时长秒); 脚本控制器按它判"包里有没有这个动画"与播完时刻。
-    口径同 Java 玩家动画表(大小写敏感的原名): 声明的动画文件里除第一人称手臂(fp_arm)之外全部, 跳过的模组联动文件不算"""
-    catalog = OrderedDict()
-    for key, relPath in animationDecl.items():
-        if key == "fp_arm" or key not in JAVA_PLAYER_ANIMATION_SLOTS or (not withMods and key in MOD_ANIMATION_KEYS):
-            continue
-        if not isinstance(relPath, (str, unicode)) or not os.path.isfile(srcPath(relPath)):  # noqa: F821
-            continue
+class PlayerAnimationFile(object):
+    """files.player.animation 里要移植的一份文件(PlanPlayerAnimations 的结果)"""
+
+    def __init__(self, key, slot, relPath, src):
+        self.key = key                # Java 声明的键
+        self.slot = slot              # 资源包文件名 <槽位>.animation.json, 也是产物 ysm.json 里的键
+        self.relPath = relPath        # Java 声明的路径
+        self.src = src
+        self.missing = not os.path.isfile(src)
+        self.catalog = OrderedDict()  # 动画原名 → (Java 循环类型, Java 时长秒); 第一人称手臂不进玩家动画表, 恒空
+        self.undrivable = set()       # 基岩驱动不了的动画原名(SlotSkipNames)
+        self.portable = []            # 真要移植的动画原名(去掉分组标题与上一项)
+        self.overridden = set()       # 其中被后声明的文件同名覆盖的
+
+    def Load(self):
+        """读动画表; 返回这份文件用不了的原因, 正常返回 None"""
+        self.undrivable = SlotSkipNames(self.slot, self.src)
+        if self.slot == "fp_arm":
+            return None
         try:
-            animations = LoadJson(srcPath(relPath)).get("animations")
+            data = LoadJson(self.src)
         except ValueError:
-            continue
-        for name, body in (animations or {}).items():
+            return u"不是合法的 JSON"
+        animations = data.get("animations") if isinstance(data, dict) else None
+        for name, body in (animations.items() if isinstance(animations, dict) else ()):
             if isinstance(body, dict):
-                catalog.setdefault(name, (java_functions.JavaLoopType(body.get("loop")),
-                                          java_functions.AnimationLengthSeconds(body)))
+                self.catalog[name] = (java_functions.JavaLoopType(body.get("loop")),
+                                      java_functions.AnimationLengthSeconds(body))
+                if name not in self.undrivable and not IsDecorativeKey(name, body):
+                    self.portable.append(name)
+        return None if self.portable else u"里没有动画"
+
+
+def _NameList(names, limit=6):
+    names = list(names)
+    return u", ".join(names[:limit]) + (u" ..." if len(names) > limit else u"")
+
+
+def _CustomAnimationSlot(key, takenSlots):
+    """作者自取的动画键 → 槽位名: 转拼音、小写、只留 [a-z0-9_], 与 takenSlots 撞名时加序号"""
+    base = re.sub(r"[^a-z0-9_]+", "_", Pinyinize(key).lower()).strip("_") or "custom"
+    slot, index = base, 2
+    while slot in takenSlots:
+        slot = "{}_{}".format(base, index)
+        index += 1
+    return str(slot)
+
+
+def PlanPlayerAnimations(files, srcPath, withMods):
+    """ysm.json 的 files → ([PlayerAnimationFile](声明顺序), 跳过的模组联动键, 汇总行)。
+
+    Java 2.x 把声明的动画文件全部并进一张玩家动画表(第一人称手臂 fp_arm 单独一张), 不看键名, 同名动画后声明的胜出:
+    - 自取的键照样移植; 槽位名避开标准槽位、替换实体动画与本工具生成物 —— 它们同在 animations/<包>/ 下按文件名落盘;
+    - 同名动画只留后声明的那份: 都落盘就是同一个动画 ID 在资源包里定义两次。arm 例外, 它落在手臂命名空间、解析器把它
+      并在最后(同名本来就用它的), 只在更晚的文件有同名动画时让位;
+    - 自取的键指到用不了的文件时告警并去掉声明, 不拖垮整包; 标准键的坏文件照旧在移植时报错, 缺文件的声明原样留着。
+    自取的键多于一个时, 上面依据的重实现经网络格式(只存键的类型号)只剩最后一份; 官方 2.x 没核实, 这里全部移植, 不丢作者的内容。"""
+    declared = ((files or {}).get("player") or {}).get("animation") or {}
+    takenSlots = set(JAVA_PLAYER_ANIMATION_SLOTS)
+    takenSlots.update(target[-1] for target in ReplacedTargets(files))
+    takenSlots.update(name.split(".", 1)[0] for name in (STATE_RESET_FILE, GUI_BASE_FILE, java_functions.EXECUTOR_FILE))
+    planned, skippedMods, report = [], [], []
+    for key, relPath in declared.items():
+        if not isinstance(relPath, (str, unicode)) or not relPath:  # noqa: F821
+            report.append(u"[WARN] 动画声明 {} 的值不是文件路径, 已跳过".format(key))
+            continue
+        slot = JAVA_ANIMATION_SLOT_ALIASES.get(key, key)
+        if slot in MOD_ANIMATION_KEYS and not withMods:
+            skippedMods.append(slot)
+            continue
+        custom = slot not in JAVA_PLAYER_ANIMATION_SLOTS
+        item = PlayerAnimationFile(key, slot, relPath, srcPath(relPath))
+        if item.missing:
+            report.append(u"[WARN] 动画缺失: {}".format(relPath))
+            if custom:
+                continue
+        else:
+            problem = item.Load()
+            if custom and problem:
+                report.append(u"[WARN] 动画文件 {}(键 {}) {}, 已跳过".format(relPath, key, problem))
+                continue
+        if custom:
+            item.slot = _CustomAnimationSlot(key, takenSlots)
+            takenSlots.add(item.slot)
+        twins = [other for other in planned if other.slot == item.slot]    # 新旧键名(fp.arm / fp_arm)都写了
+        if twins and item.missing:
+            continue
+        for other in twins:
+            planned.remove(other)
+            report.append(u"[i] 动画键 {} 与 {} 是同一个槽位, 用后声明的 {}".format(other.key, key, relPath))
+        planned.append(item)
+    owners = {}
+    for index, item in enumerate(planned):
+        if item.slot not in ARM_ANIMATION_KEYS:
+            owners.update((name, index) for name in item.portable)
+    for index, item in enumerate(planned):
+        item.overridden = set(name for name in item.portable if owners.get(name, index) > index)
+        if item.overridden:
+            report.append(u"[i] 动画文件 {}(键 {}) 里 {} 条与后面声明的文件同名, 照 Java 用后声明的: {}".format(
+                item.relPath, item.key, len(item.overridden),
+                _NameList(name for name in item.portable if name in item.overridden)))
+    # 一条都不剩的文件不产出(空的动画文件主包找不到任何动画, 白报一轮"未在资源包中找到")
+    return [item for item in planned if not item.portable or set(item.portable) - item.overridden], skippedMods, report
+
+
+def PlayerAnimationCatalog(planned):
+    """玩家模型的 Java 动画原名 → (Java 循环类型, Java 时长秒); 脚本控制器按它判"包里有没有这个动画"与播完时刻。
+    口径同 Java 玩家动画表: 大小写敏感的原名、同名后声明的胜出, 不含第一人称手臂与跳过的模组联动文件"""
+    catalog = OrderedDict()
+    for item in planned:
+        catalog.update(item.catalog)
     return catalog
+
+
+def DropStaleSlotFiles(packName, manifestPath, keepSlots, producedIds):
+    """重新转换到同一个输出: 上次产物(manifestPath)声明过、这次不再产出、却和这次的产物(producedIds)定义了同一个动画 ID
+    的 <槽位>.animation.json 删掉, 返回槽位名。
+
+    作者把自取键的文件并回 main、换了键名后再转换就会这样, 两份都在时引擎用哪份说不准。没有重复 ID 的一律不碰:
+    没人注册它, 不碍事, 也可能是用户手加的。"""
+    try:
+        decl = ((LoadJson(manifestPath).get("files") or {}).get("player") or {}).get("animation")
+    except (IOError, OSError, ValueError, AttributeError):
+        return []
+    dropped = []
+    for slot, relPath in (decl.items() if isinstance(decl, dict) else ()):
+        fileName = u"{}.animation.json".format(slot)
+        if slot in keepSlots or not isinstance(relPath, unicode) or relPath.rsplit(u"/", 1)[-1] != fileName:  # noqa: F821
+            continue
+        path = os.path.join(RP, "animations", packName, _FsPath(fileName, RP))
+        try:
+            stale = LoadJson(path).get("animations")
+        except (IOError, OSError, ValueError, AttributeError):
+            continue
+        if isinstance(stale, dict) and producedIds & set(stale):
+            os.remove(path)
+            dropped.append(slot)
+    return dropped
+
+
+def UndeclaredAnimationFiles(javaDir, files):
+    """Java 包里有、ysm.json 的 files 一处都没声明的动画 / 动画控制器文件 → [(相对路径, 条数)]。
+
+    Java 同样不加载它们, 但作者漏登记时转完只会"少动画", 从结果看不出原因 —— 只列出来, 不代为登记(多半是没删的旧文件)。"""
+    def _Key(path):
+        return os.path.normcase(os.path.normpath(path.lstrip(u"/\\")))
+
+    def _Declared(node):
+        if isinstance(node, dict):
+            node = list(node.values())
+        if isinstance(node, list):
+            return set().union(*[_Declared(value) for value in node]) if node else set()
+        return set([_Key(node)]) if isinstance(node, (str, unicode)) else set()  # noqa: F821
+
+    declared = _Declared(files)
+    root = javaDir                    # 命令行进来的是字节串: 转成 unicode 再枚举, 与声明里的路径同型
+    if not isinstance(root, unicode):  # noqa: F821
+        root = root.decode(sys.getfilesystemencoding() or "utf-8")
+    found = []
+    for folder, dirs, names in os.walk(root):
+        if folder != root and "ysm.json" in names:
+            del dirs[:]               # 套在里面的另一个包
+            continue
+        dirs.sort()
+        for name in sorted(names):
+            path = os.path.join(folder, name)
+            relPath = os.path.relpath(path, root).replace(os.sep, u"/")
+            if not name.lower().endswith(".json") or _Key(relPath) in declared:
+                continue
+            try:
+                with open(path, "rb") as handle:
+                    raw = handle.read()
+                if b'"animations"' not in raw and b'"animation_controllers"' not in raw:
+                    continue          # 几何 / 语言文件不用解析
+                data = LoadJson(path)
+            except (ValueError, IOError, OSError):
+                continue
+            table = (data.get("animations") or data.get("animation_controllers")) if isinstance(data, dict) else None
+            if isinstance(table, dict) and table:
+                found.append((relPath, len(table)))
+    return found
 
 
 def PlanScriptControllers(functionCompiler, declaredControllerNames, javaAnimationCatalog, allowExecutor=True):
@@ -8559,8 +8725,8 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
     # ---- 动画: 主命名空间 / 手臂命名空间 ----
     # 模组联动动画默认整键跳过: 既不生成资源, 也从声明里摘掉 —— 留着声明会让
     # 主包按命名空间查索引落空, 白刷一轮坏引用告警。
-    animationDecl = player.get("animation") or {}
-    skippedMods = []
+    undeclaredFiles = UndeclaredAnimationFiles(javaDir, manifest.get("files"))    # 要在声明路径被改写之前比对
+    animationFiles, skippedMods, planNotes = PlanPlayerAnimations(manifest.get("files"), _Src, withMods)
     molangDefaults = {}
     molangReport = Counter()
     # 动画短名与控制器引用共用一张改名表 —— 分开建会让控制器引用改名前的键
@@ -8603,36 +8769,31 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
     for relPath in (player.get("animation_controllers") or []):
         if isinstance(relPath, (str, unicode)) and os.path.isfile(_Src(relPath)):  # noqa: F821
             declaredControllerNames |= set((LoadJson(_Src(relPath)).get("animation_controllers") or {}).keys())
-    javaAnimationCatalog = _JavaAnimationCatalog(animationDecl, _Src, withMods)
+    javaAnimationCatalog = PlayerAnimationCatalog(animationFiles)
     scriptControllers, skippedScripts = PlanScriptControllers(
         functionCompiler, declaredControllerNames, javaAnimationCatalog, allowExecutor=javaFunctions)
     for _channel, scriptData, _notes, _script in scriptControllers:
         if scriptData is not None:
             additiveKeys |= CollectParallelChannelAnimKeys(scriptData, nameMapper)
             preKeys |= CollectPreChannelAnimKeys(scriptData, nameMapper)
-    for key in list(animationDecl.keys()):
-        if key not in JAVA_PLAYER_ANIMATION_SLOTS:
-            report.append(u"跳过 Java 不加载的动画槽位 {}: {}(Java 只认 {})".format(
-                key, animationDecl[key], u"/".join(JAVA_PLAYER_ANIMATION_SLOTS)))
-            del animationDecl[key]
-            continue
-        if not withMods and key in MOD_ANIMATION_KEYS:
-            del animationDecl[key]
-            skippedMods.append(key)
-            continue
-        relPath = animationDecl[key]
-        src = _Src(relPath)
-        if not os.path.isfile(src):
-            report.append(u"[WARN] 动画缺失: {}".format(relPath))
+    report.extend(planNotes)
+    if undeclaredFiles:
+        report.append(u"[!] 包里有 {} 个动画 / 控制器文件没在 ysm.json 里声明(Java 同样不加载), 没有转换: {}".format(
+            len(undeclaredFiles), _NameList(u"{}({} 条)".format(*entry) for entry in undeclaredFiles)))
+    animationDecl = OrderedDict()
+    producedIds = set()
+    for item in animationFiles:
+        key, relPath, src = item.slot, item.relPath, item.src
+        if item.missing:
+            animationDecl[key] = relPath
             continue
         namespace = "{}_arm".format(packName) if key in ARM_ANIMATION_KEYS else packName
-        tacSkipped = SlotSkipNames(key, src)
-        if tacSkipped:
-            reason = (u"枪械动画: 跳过基岩驱动不了的 {} 条(逐枪条件动画 / 非 pistol·rifle·rpg 类型 / 手雷等): {}{}"
+        if item.undrivable:
+            reason = (u"[i] 枪械动画: 跳过基岩驱动不了的 {} 条(逐枪条件动画 / 非 pistol·rifle·rpg 类型 / 手雷等): {}"
                       if key == TAC_ANIMATION_KEY else
-                      u"车万女仆动画: 跳过基岩驱动不了的 {} 条(只带女仆座位、下棋输赢与祈求动画): {}{}")
-            report.append(reason.format(
-                len(tacSkipped), u", ".join(sorted(tacSkipped)[:6]), u" ..." if len(tacSkipped) > 6 else u""))
+                      u"[i] 车万女仆动画: 跳过基岩驱动不了的 {} 条(只带女仆座位、下棋输赢与祈求动画): {}")
+            report.append(reason.format(len(item.undrivable), _NameList(sorted(item.undrivable))))
+        skipNames = item.undrivable | item.overridden
         count, dropped, (vectorFixes, stmtFixes, loopFixes, physicsFixes, sanitizeFixes,
                          lerpFixes), \
             animIds = RewriteAnimations(
@@ -8643,8 +8804,9 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
                 # 第一人称手臂动画独占改名表: arm 文件(第三人称手部条件动画)不能改 ——
                 # 它按短键并进主域, 作用在**主几何**的 RightArm 上
                 boneRenames=fpArmBoneRenames if key == "fp_arm" else None,
-                functions=activeFunctions, skipNames=tacSkipped, boneNames=boneNames)
-        dropped = [name for name in dropped if name not in tacSkipped]
+                functions=activeFunctions, skipNames=skipNames, boneNames=boneNames)
+        dropped = [name for name in dropped if name not in skipNames]
+        producedIds.update(animIds)
         nsPrefix = u"animation.{}.".format(namespace)
         for animId in animIds:
             if animId.startswith(nsPrefix):
@@ -8653,6 +8815,8 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
         note = " (跳过 {} 个分组标题条目)".format(len(dropped)) if dropped else ""
         if animationDecl[key] != relPath:
             note += " (声明的文件名改为 {}.animation.json)".format(key)
+        if key not in JAVA_PLAYER_ANIMATION_SLOTS:
+            note += " (作者自取的键 {}, 并进玩家动画表)".format(item.key.encode("utf-8"))
         if vectorFixes:
             note += " (标量通道展开为向量 {} 处)".format(vectorFixes)
         if stmtFixes:
@@ -8666,6 +8830,11 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
         if lerpFixes:
             note += " (表达式关键帧 catmullrom→linear {} 处)".format(lerpFixes)
         report.append("动画 {} → animation.{}.* ({} 条){}".format(key, namespace, count, note))
+    if isinstance(player.get("animation"), dict):
+        player["animation"] = animationDecl
+    keepSlots = set(animationDecl) | set(skippedMods) | set(target[-1] for target in ReplacedTargets(manifest.get("files")))
+    for slot in DropStaleSlotFiles(packName, os.path.join(bpDir, "ysm.json"), keepSlots, producedIds):
+        report.append(u"  清理上次移植遗留: animations/{}/{}.animation.json(与这次的产物重复定义同名动画)".format(packName, slot))
     baselineVars = CollectBaselineVariables(packName)
     if baselineVars:
         packVars |= baselineVars
@@ -8707,7 +8876,7 @@ def PortPack(javaDir, packName, collection=None, withMods=False, molangSink=None
             len(particleSink["locators"]), addedLocators))
     # 音频资源排在替换实体(载具)动画之后落盘: 载具动画的 sound_effects 关键帧(01 狐狸车 car_run/car_idle)同进音频汇
     if skippedMods:
-        report.append("跳过模组联动动画 {} 组: {} (需要时加 --with-mods)".format(
+        report.append("[i] 跳过模组联动动画 {} 组: {} (需要时加 --with-mods)".format(
             len(skippedMods), ", ".join(skippedMods)))
         for key in skippedMods:
             stale = os.path.join(rpAnims, "{}.animation.json".format(key))

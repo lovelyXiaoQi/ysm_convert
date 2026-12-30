@@ -411,6 +411,44 @@ fn explain_warn(label: &str) -> Explanation {
 
 pub fn explain_log(level: &str, text: &str) -> Explanation {
     let t = text.trim_start();
+    // 动画文件这几条的正文带作者的文件名与动画名, 排在最前按固定措辞认, 免得被名字里的字样带到别的分类
+    if has(t, "没在 ysm.json 里声明") {
+        return ex(
+            "动画文件没声明",
+            "这些文件在 Java 包里, 但 ysm.json 的 files 没有一处指向它们, Java 版同样不加载。要用就登记后重新转换: 玩家动画写进 files.player.animation(键名随意, 如 \"physics\": \"animations/物理动画.json\"), 控制器写进 files.player.animation_controllers, 箭矢 / 载具的写进它们各自条目的 animation / controller; 是没删的旧文件就不用管。",
+            PORT_TUTORIAL_DOC,
+        );
+    }
+    if has(t, "与后面声明的文件同名") || has(t, "是同一个槽位") {
+        return ex(
+            "同名动画用后声明的",
+            "Java 把声明的动画文件并进同一张表, 同名动画后声明的覆盖先声明的, 转换照此只留后面那份, 一般无需处理; 要用前面那份, 就在 Java 包里删掉后面文件的同名动画再转换。",
+            PORT_TUTORIAL_DOC,
+        );
+    }
+    if (has(t, "动画文件") && (has(t, "不是合法的 JSON") || has(t, "里没有动画")))
+        || (has(t, "动画声明") && has(t, "不是文件路径"))
+    {
+        return ex(
+            "动画声明用不了",
+            "ysm.json 的 files.player.animation 里这一项指不到能用的动画文件(值不是路径 / JSON 语法有错 / 里面没有动画), 已跳过, 其余照常转换; 修好文件或删掉这一项后重新转换。",
+            PORT_TUTORIAL_DOC,
+        );
+    }
+    if has(t, "枪械动画: 跳过") {
+        return ex(
+            "枪械动画部分跳过",
+            "逐枪条件动画(tac:hold$<枪 ID>)、minigun 等 Java 也不播的类型与手雷动画, 基岩枪械模组没有提供对应状态, 没有转换; 其余枪械动画照常转换。",
+            PORT_TUTORIAL_DOC,
+        );
+    }
+    if has(t, "车万女仆动画: 跳过") {
+        return ex(
+            "女仆动画部分跳过",
+            "网易版车万女仆只驱动得了女仆座位、下棋输赢与祈求动画, 雕像 / 手办 / 扫帚 / 椅子等没有转换; 玩家身上本来就不播它们, 无需处理。",
+            PORT_TUTORIAL_DOC,
+        );
+    }
     if has(t, "脚本控制器") && has(t, "未转换") {
         return ex(
             "脚本控制器未转换",
@@ -680,6 +718,56 @@ mod tests {
             .category,
             "Java 包声明的文件不存在"
         );
+        // 动画文件的声明: 正文里的文件名 / 动画名不影响归类
+        for (level, text, category) in [
+            (
+                "notice",
+                "[!] 包里有 2 个动画 / 控制器文件没在 ysm.json 里声明(Java 同样不加载), 没有转换: animations/音频动画缺失.json(16 条), controller/脚本控制器未转换.json(1 条)",
+                "动画文件没声明",
+            ),
+            (
+                "info",
+                "[i] 动画文件 animations/main.animation.json(键 main) 里 2 条与后面声明的文件同名, 照 Java 用后声明的: idle, 贴图缺失",
+                "同名动画用后声明的",
+            ),
+            (
+                "info",
+                "[i] 动画键 fp.arm 与 fp_arm 是同一个槽位, 用后声明的 animations/fp.arm.animation.json",
+                "同名动画用后声明的",
+            ),
+            (
+                "warn",
+                "[WARN] 动画文件 animations/x.json(键 物理) 不是合法的 JSON, 已跳过",
+                "动画声明用不了",
+            ),
+            (
+                "warn",
+                "[WARN] 动画文件 animations/x.json(键 物理) 里没有动画, 已跳过",
+                "动画声明用不了",
+            ),
+            (
+                "warn",
+                "[WARN] 动画声明 _comment 的值不是文件路径, 已跳过",
+                "动画声明用不了",
+            ),
+            (
+                "info",
+                "[i] 枪械动画: 跳过基岩驱动不了的 3 条(逐枪条件动画 / 非 pistol·rifle·rpg 类型 / 手雷等): tac:hold$tacz:ak47",
+                "枪械动画部分跳过",
+            ),
+            (
+                "info",
+                "[i] 车万女仆动画: 跳过基岩驱动不了的 2 条(只带女仆座位、下棋输赢与祈求动画): broom, chair",
+                "女仆动画部分跳过",
+            ),
+            (
+                "info",
+                "[i] 跳过模组联动动画 2 组: parcool, swem (需要时加 --with-mods)",
+                "模组联动动画已跳过",
+            ),
+        ] {
+            assert_eq!(explain_log(level, text).category, category, "{text}");
+        }
         // 骨骼名不合动画文件的命名规则: 与"标识符转拼音"分开说
         assert_eq!(
             explain_log("info", "骨骼名改名 1 个(动画文件里的骨骼名只认 A-Za-z0-9_.-, 空格 / 中文等一个就作废整份动画文件; 几何与动画同表改): music box→music_box").category,

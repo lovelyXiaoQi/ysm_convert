@@ -197,7 +197,7 @@ impl McpServer {
              典型流程: ysm_discover 找包 → ysm_convert 转换(返回需要开发者过目的告警清单与产物路径) → 按告警读产物文件手工修改 → \
              ysm_validate 复检(0 错误才能进游戏) → 需要时 ysm_fix 对已落盘产物补跑修复规则。告警看不懂用 ysm_explain, 规则细节用 ysm_docs 检索随附文档。\
              产物 JSON 缺省压成一行; 要逐行阅读或手工改产物时, ysm_convert / ysm_fix 传 pretty=true 按缩进落盘。\
-             attention 的 severity: error/warn 要修, notice 要看(molang 置零/退化/未知函数), info 知道即可(中性常量 = 基岩没有的 Java 量按常量处理、动画名转小写按包汇总)。\
+             attention 的 severity: error/warn 要修, notice 要看(molang 置零/退化/未知函数、包里没声明的动画文件), info 知道即可(中性常量 = 基岩没有的 Java 量按常量处理、动画名转小写按包汇总、按规则跳过的模组联动/枪械/女仆动画)。\
              天气/血量/roaming 存档等 Java 专有量由 YSM 主组件运行层提供(ysm.json 顶级 java_state 声明), 产物要搭配同期或更新的主组件。",
         );
         text.push_str(&format!(
